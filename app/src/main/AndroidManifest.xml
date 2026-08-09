@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.snoredetector">
+
+    <!-- 音频录制权限 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 写入外部存储权限 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- 读取外部存储权限 -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- 在后台运行的权限（Android 10+） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 前台服务麦克风权限（Android 14+） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 开机启动服务权限（可选） -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 请求忽略电池优化权限 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 唤醒锁权限 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 13+ 的媒体访问权限 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- Android 13+ 的通知权限 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 网络权限（用于视频处理可能需要） -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme"
+        android:supportsRtl="true">
+        
+        <activity
+            android:name=".MainActivityNew"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        
+        <!-- 旧的MainActivity保留用于兼容 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false" />
+        
+        <!-- 录音历史记录Activity -->
+        <activity
+            android:name=".RecordingHistoryActivity"
+            android:label="@string/title_history"
+            android:exported="false" />
+        
+        <!-- 录音详情Activity -->
+        <activity
+            android:name=".TaskDetailActivity"
+            android:label="@string/title_detail"
+            android:exported="false" />
+        
+        <!-- 录音类别设置Activity -->
+        <activity
+            android:name=".CategorySettingsActivity"
+            android:label="录音类别设置"
+            android:exported="false" />
+        
+        <!-- 视频检测历史Activity -->
+        <activity
+            android:name=".VideoDetectionHistoryActivity"
+            android:label="检测历史"
+            android:exported="false" />
+        
+        <!-- 图片画廊 Activity -->
+        <activity
+            android:name=".ImageGalleryActivity"
+            android:label="检测图片"
+            android:exported="false" />
+        
+        <!-- 导入音频识别 Activity -->
+        <activity
+            android:name=".AudioImportActivity"
+            android:label="导入音频识别"
+            android:exported="false" />
+        
+        <!-- 音频分析结果 Activity -->
+        <activity
+            android:name=".AudioAnalysisActivity"
+            android:label="识别结果"
+            android:exported="false" />
+        
+        <!-- 导入音频识别历史 Activity -->
+        <activity
+            android:name=".ImportedAudioHistoryActivity"
+            android:label="识别历史"
+            android:exported="false" />
+        
+        <service
+            android:name=".AudioRecordingService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <receiver android:name=".BootReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter android:priority="1000">
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>
