@@ -334,7 +334,16 @@ public class AudioRecordingService extends Service {
         Log.d(TAG, "Loaded " + targetCategories.size() + " target categories: " + targetCategories.toString());
     }
 
+    private long lastBroadcastTime = 0;
+    private static final long BROADCAST_THROTTLE_MS = 150; // 150ms 防抖节流，防止高频广播拖垮主线程
+
     private void sendVolumeUpdate(double rms, String label) {
+        long now = System.currentTimeMillis();
+        if (now - lastBroadcastTime < BROADCAST_THROTTLE_MS) {
+            return; // 节流跳过，降低 IPC 与 UI 渲染开销
+        }
+        lastBroadcastTime = now;
+
         Intent volumeIntent = new Intent(ACTION_VOLUME_UPDATE);
         volumeIntent.setPackage(getPackageName()); // 明确指定包名，防止被系统拦截
         volumeIntent.putExtra(EXTRA_VOLUME, rms);
@@ -449,6 +458,9 @@ public class AudioRecordingService extends Service {
                 int bytesRead = audioRecord.read(buffer, 0, bufferSize);
                 
                 if (bytesRead > 0) {
+                    // 更新 1.5 秒预录切片池
+                    updatePreRollBuffer(buffer, bytesRead);
+
                     double rms = calculateRMS(buffer, bytesRead);
                     
                     // 1. 始终保存音频（如果正在录制中）
@@ -486,20 +498,9 @@ public class AudioRecordingService extends Service {
                                 label, rawConfidence, snoreScore);
                         }
                         
-                        // 关键修复：只有通过过滤的声音（识别到目标）才更新时间戳
+                        // 关键修复：只有在通过目标过滤（识别到打鼾或目标声音事件）时才更新最后有效发声时间
                         if (passFilter && isCurrentlyRecordingAudio) {
-                            long beforeUpdate = lastPositiveSoundTime;
                             lastPositiveSoundTime = System.currentTimeMillis();
-                            // 详细日志：跟踪时间戳更新
-                            if (System.currentTimeMillis() % 1000 < 100) { // 每秒输出一次
-                                Log.e(TAG, String.format("[TIME-UPDATE] Label=%s, Score=%.2f, RMS=%.1f, lastPositiveTime updated (gap=%dms)",
-                                    label, isSnoringDetected ? snoreScore : rawConfidence, rms,
-                                    lastPositiveSoundTime - beforeUpdate));
-                            }
-                        } else if (isCurrentlyRecordingAudio && System.currentTimeMillis() % 1000 < 100) {
-                            // 详细日志：未通过过滤时
-                            Log.e(TAG, String.format("[TIME-NO-UPDATE] passFilter=%b, %s",
-                                passFilter, filterReason));
                         }
                         
                         // 只有通过过滤的声音才真正驱动状态机
@@ -586,6 +587,30 @@ public class AudioRecordingService extends Service {
         }
     }
 
+    // 1.5 秒环形预录缓冲区 (16000Hz * 2 bytes * 1.5s = 48000 bytes)
+    private static final int PRE_ROLL_CAPACITY = 48000;
+    private final byte[] preRollBuffer = new byte[PRE_ROLL_CAPACITY];
+    private int preRollWritePos = 0;
+    private boolean preRollFull = false;
+
+    private void updatePreRollBuffer(byte[] data, int length) {
+        for (int i = 0; i < length; i++) {
+            preRollBuffer[preRollWritePos] = data[i];
+            preRollWritePos = (preRollWritePos + 1) % PRE_ROLL_CAPACITY;
+            if (preRollWritePos == 0) preRollFull = true;
+        }
+    }
+
+    private void writePreRollToOutputStream(FileOutputStream os) throws IOException {
+        if (os == null) return;
+        if (preRollFull) {
+            os.write(preRollBuffer, preRollWritePos, PRE_ROLL_CAPACITY - preRollWritePos);
+            os.write(preRollBuffer, 0, preRollWritePos);
+        } else {
+            os.write(preRollBuffer, 0, preRollWritePos);
+        }
+    }
+
     private FileOutputStream recordingOutputStream = null;
 
     private void startNewRecording(String label) {
@@ -607,6 +632,9 @@ public class AudioRecordingService extends Service {
             if (parentDir != null && !parentDir.exists()) parentDir.mkdirs();
             
             recordingOutputStream = new FileOutputStream(currentRecordingFile);
+            
+            // 关键优化：将前 1.5 秒预录切片率先写入文件，确保录音不丢失前奏
+            writePreRollToOutputStream(recordingOutputStream);
             
             isCurrentlyRecordingAudio = true;
             recordingCount = currentSnoreRecording.getRecordingId();
@@ -721,8 +749,13 @@ public class AudioRecordingService extends Service {
      * 判断是否为目标类别
      */
     private boolean isTargetCategory(String label) {
-        if (label == null || label.isEmpty()) {
+        if (label == null || label.isEmpty() || "Silence".equalsIgnoreCase(label)) {
             return false;
+        }
+        
+        // 全支持模式：只要识别到有效声音事件（非纯静音），全量支持检测与捕获！
+        if (targetCategories.contains("ALL_SOUNDS") || targetCategories.contains("ALL")) {
+            return true;
         }
         
         // 支持部分匹配

@@ -1,15 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#4CAF50</color>
-    <color name="colorPrimaryDark">#388E3C</color>
-    <color name="colorAccent">#FF5722</color>
-    <color name="status_idle">#757575</color>
-    <color name="status_recording">#4CAF50</color>
-    <color name="card_background">#FAFAFA</color>
-    <color name="text_primary">#212121</color>
-    <color name="text_secondary">#757575</color>
-    <color name="red">#F44336</color>
-    <color name="green">#4CAF50</color>
-    <color name="blue">#2196F3</color>
+    <color name="colorPrimary">#06B6D4</color>
+    <color name="colorPrimaryDark">#0891B2</color>
+    <color name="colorAccent">#8B5CF6</color>
+    
+    <color name="bg_dark">#090D16</color>
+    <color name="bg_surface">#121827</color>
+    <color name="card_background">#1A2234</color>
+    <color name="card_border">#2A354D</color>
+    
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_muted">#64748B</color>
+    
+    <color name="status_idle">#64748B</color>
+    <color name="status_recording">#06B6D4</color>
+    
+    <color name="neon_pink">#EC4899</color>
+    <color name="neon_green">#10B981</color>
+    <color name="neon_purple">#8B5CF6</color>
+    <color name="neon_cyan">#06B6D4</color>
+    
+    <color name="red">#F43F5E</color>
+    <color name="green">#10B981</color>
+    <color name="blue">#3B82F6</color>
     <color name="white">#FFFFFF</color>
+    
+    <color name="yolo_bbox_person">#06B6D4</color>
+    <color name="yolo_bbox_dog">#8B5CF6</color>
+    <color name="yolo_bbox_vehicle">#EC4899</color>
 </resources>

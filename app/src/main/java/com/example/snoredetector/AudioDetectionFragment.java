@@ -42,24 +42,29 @@ public class AudioDetectionFragment extends Fragment {
     private SeekBar thresholdSeekBar;
     private TextView thresholdValueText;
     
+    private TextView detectedLabelText;
+
     private boolean isRecording = false;
     private TaskManager taskManager;
     private SharedPreferences sharedPreferences;
-    
+
     private BroadcastReceiver volumeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (AudioRecordingService.ACTION_VOLUME_UPDATE.equals(intent.getAction())) {
                 final double volume = intent.getDoubleExtra(AudioRecordingService.EXTRA_VOLUME, 0.0);
                 String labelExtra = intent.getStringExtra(AudioRecordingService.EXTRA_LABEL);
-                final String label = (labelExtra != null) ? labelExtra : "Silence";
+                final String label = (labelExtra != null) ? labelExtra : "Detecting...";
                 
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             double dbValue = 20 * Math.log10(Math.max(volume, 0.001));
-                            volumeText.setText(String.format("音量: %.1f dB | 检测到: %s", dbValue, label));
+                            volumeText.setText(String.format(java.util.Locale.getDefault(), "%.1f dB", dbValue));
+                            if (detectedLabelText != null) {
+                                detectedLabelText.setText("检测到: " + label);
+                            }
                         }
                     });
                 }
@@ -100,6 +105,7 @@ public class AudioDetectionFragment extends Fragment {
         toggleButton = view.findViewById(R.id.toggle_button);
         statusText = view.findViewById(R.id.status_text);
         volumeText = view.findViewById(R.id.volume_text);
+        detectedLabelText = view.findViewById(R.id.detected_label_text);
         taskCountText = view.findViewById(R.id.task_count_text);
         recordingCountText = view.findViewById(R.id.recording_count_text);
         progressBar = view.findViewById(R.id.progress_bar);

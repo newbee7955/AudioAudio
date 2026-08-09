@@ -63,6 +63,29 @@ public class DetectionResultDialog extends Dialog {
         }
         detailsText.setText(details.toString());
         
+        View aiReportButton = findViewById(R.id.btn_ai_report);
+        if (aiReportButton != null) {
+            aiReportButton.setOnClickListener(v -> {
+                android.widget.Toast.makeText(getContext(), "正在生成音视频多模态 AI 报告...", android.widget.Toast.LENGTH_SHORT).show();
+                MultimodalAnalysisManager.getInstance(getContext())
+                    .generateVideoMultimodalReport(result, new MultimodalAnalysisManager.AnalysisCallback() {
+                        @Override
+                        public void onSuccess(String resultMarkdown) {
+                            new androidx.appcompat.app.AlertDialog.Builder(getContext())
+                                .setTitle("🤖 音视频多模态 AI 分析报告")
+                                .setMessage(resultMarkdown)
+                                .setPositiveButton("确定", null)
+                                .show();
+                        }
+
+                        @Override
+                        public void onError(String errorMessage) {
+                            android.widget.Toast.makeText(getContext(), errorMessage, android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    });
+            });
+        }
+
         closeButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

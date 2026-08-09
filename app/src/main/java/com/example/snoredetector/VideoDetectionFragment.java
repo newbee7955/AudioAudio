@@ -58,6 +58,7 @@ public class VideoDetectionFragment extends Fragment {
     private MediaMetadataRetriever frameRetriever; // 提取视频帧
     private Handler detectionHandler;
     private Runnable detectionRunnable;
+    private final java.util.concurrent.ExecutorService detectionExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(); // 线程池优化
     private boolean isProcessing = false;
     private boolean isVideoPlaying = false;
     private boolean isRealtimeDetectionEnabled = false; // 实时检测开关
@@ -446,8 +447,8 @@ public class VideoDetectionFragment extends Fragment {
                 // 标记检测任务开始
                 isDetectionRunning = true;
                 
-                // 在后台线程执行检测
-                new Thread(() -> {
+                // 使用单线程池代替 new Thread，避免高频线程创建销毁的 CPU 与内存抖动开销
+                detectionExecutor.execute(() -> {
                     try {
                         android.util.Log.e("VideoDetection", "========== Starting realtime detection ==========");
                         
@@ -469,28 +470,15 @@ public class VideoDetectionFragment extends Fragment {
                             // 运行YOLO检测
                             List<YoloV8Detector.Detection> detections = realtimeDetector.detect(frame);
                             
-                            android.util.Log.e("VideoDetection", "Detections found: " + detections.size());
-                            
-                            for (YoloV8Detector.Detection d : detections) {
-                                android.util.Log.e("VideoDetection", String.format("  - %s (%.2f%%) at [%.1f, %.1f, %.1f, %.1f]",
-                                    d.label, d.confidence * 100,
-                                    d.boundingBox.left, d.boundingBox.top,
-                                    d.boundingBox.right, d.boundingBox.bottom));
-                            }
-                            
                             // 在主线程更新UI
                             if (getActivity() != null) {
                                 getActivity().runOnUiThread(() -> {
-                                    android.util.Log.e("VideoDetection", "Updating overlay with " + detections.size() + " detections");
-                                    // 无论是否有检测结果，都更新overlay（没有检测到时会清空旧框）
                                     detectionOverlay.updateDetections(detections);
                                 });
                             }
                             
                             frame.recycle();
                         } else {
-                            android.util.Log.e("VideoDetection", "Failed to extract frame at " + currentPositionMs + "ms");
-                            // 提取帧失败时，清除旧的检测框
                             if (getActivity() != null) {
                                 getActivity().runOnUiThread(() -> {
                                     detectionOverlay.clearDetections();
@@ -502,9 +490,8 @@ public class VideoDetectionFragment extends Fragment {
                     } finally {
                         // 标记检测任务结束
                         isDetectionRunning = false;
-                        android.util.Log.e("VideoDetection", "Detection task completed, isDetectionRunning=false");
                     }
-                }).start();
+                });
                 
                 // 继续下一次检测
                 if (isRealtimeDetectionEnabled) {
@@ -536,8 +523,11 @@ public class VideoDetectionFragment extends Fragment {
     public void onDestroyView() {
         super.onDestroyView();
         
-        // 停止实时检测
+        // 停止实时检测与释放线程池
         stopRealtimeDetection();
+        if (detectionExecutor != null && !detectionExecutor.isShutdown()) {
+            detectionExecutor.shutdown();
+        }
         
         // 释放资源
         if (frameRetriever != null) {

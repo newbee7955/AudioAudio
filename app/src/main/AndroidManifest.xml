@@ -95,6 +95,12 @@
             android:name=".ImportedAudioHistoryActivity"
             android:label="识别历史"
             android:exported="false" />
+
+        <!-- 多模态 LLM 大模型配置 Activity -->
+        <activity
+            android:name=".LLMSettingsActivity"
+            android:label="🤖 多模态大模型配置"
+            android:exported="false" />
         
         <service
             android:name=".AudioRecordingService"

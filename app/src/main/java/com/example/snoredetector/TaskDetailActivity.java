@@ -57,12 +57,43 @@ public class TaskDetailActivity extends AppCompatActivity {
             }
 
             rvRecordings = findViewById(R.id.rvRecordings);
+            final List<SnoreRecording> recordings;
             if (rvRecordings != null) {
                 rvRecordings.setLayoutManager(new LinearLayoutManager(this));
-
-                List<SnoreRecording> recordings = taskManager.getRecordingsForTask(taskId);
+                recordings = taskManager.getRecordingsForTask(taskId);
                 adapter = new RecordingAdapter(recordings);
                 rvRecordings.setAdapter(adapter);
+            } else {
+                recordings = java.util.Collections.emptyList();
+            }
+
+            // AI 多模态健康报告生成
+            Button btnAiReport = findViewById(R.id.btn_generate_ai_report);
+            if (btnAiReport != null) {
+                btnAiReport.setOnClickListener(v -> {
+                    com.example.snoredetector.model.RecordingTask task = taskManager.getTask(taskId);
+                    if (task == null) {
+                        Toast.makeText(TaskDetailActivity.this, "无法获取任务信息", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Toast.makeText(TaskDetailActivity.this, "正在生成 AI 健康分析报告...", Toast.LENGTH_SHORT).show();
+                    MultimodalAnalysisManager.getInstance(TaskDetailActivity.this)
+                        .generateSleepHealthReport(task, recordings, new MultimodalAnalysisManager.AnalysisCallback() {
+                            @Override
+                            public void onSuccess(String resultMarkdown) {
+                                new AlertDialog.Builder(TaskDetailActivity.this)
+                                    .setTitle("🤖 AI 睡眠健康诊断报告")
+                                    .setMessage(resultMarkdown)
+                                    .setPositiveButton("确定", null)
+                                    .show();
+                            }
+
+                            @Override
+                            public void onError(String errorMessage) {
+                                Toast.makeText(TaskDetailActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+                            }
+                        });
+                });
             }
 
             mediaPlayer = new MediaPlayer();

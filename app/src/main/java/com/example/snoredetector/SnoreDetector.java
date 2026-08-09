@@ -12,19 +12,21 @@ public class SnoreDetector {
     private static final int AUDIO_BUFFER_SIZE = 15600;            // YAMNet期望的输入大小 (约0.96秒的16kHz音频)
     private static final int HOP_SIZE = 4800;                       // 滑动窗口步长 (约0.3秒)
     
-    // 时间维度决策缓存 (5秒窗口)
-    private static final int SCORE_HISTORY_CAPACITY = (int) (5.0 / (HOP_SIZE / (double)AUDIO_SAMPLE_RATE));
+    // 时间维度决策缓存优化为 1.8 秒短窗口，防止长窗口稀释短促的打鼾声
+    private static final int SCORE_HISTORY_CAPACITY = (int) (1.8 / (HOP_SIZE / (double)AUDIO_SAMPLE_RATE));
     private final java.util.Queue<Float> scoreHistory = new java.util.LinkedList<>();
     
     // EMA平滑参数
-    private static final float EMA_ALPHA = 0.7f;  // 平滑系数
+    private static final float EMA_ALPHA = 0.75f;  // 提高当前帧权重，加快响应
     
-    // 高通滤波器系数 (50Hz @ 16kHz)
+    // 80Hz - 1500Hz 带通滤波器状态 (突出打鼾共振峰，关掉空调与风噪)
     private float hpfLastIn = 0.0f;
     private float hpfLastOut = 0.0f;
-    private static final float HPF_ALPHA = 0.98f; // 截止频率约 50Hz
+    private float lpfLastOut = 0.0f;
+    private static final float HPF_ALPHA = 0.97f; // 截止频率约 80Hz (削弱低频共振)
+    private static final float LPF_ALPHA = 0.82f; // 截止频率约 1500Hz (削弱高频杂音)
     
-    // 环境噪声记录
+    // 环境底噪动态跟踪
     private float backgroundNoiseLevel = 0.01f; // 初始背景噪声估值
     private static final float NOISE_FLOOR_EMA = 0.001f; // 缓慢跟踪背景噪声
     
@@ -43,36 +45,26 @@ public class SnoreDetector {
     
     // 推理限频
     private long lastInferenceTime = 0;
-    private static final long MIN_INFERENCE_INTERVAL_MS = 400;  // 最快0.4秒推理一次
-    
+    private static final long MIN_INFERENCE_INTERVAL_MS = 250;  // 加快至0.25秒推理一次
+
     public SnoreDetector(int sampleRate, Context context) {
         Log.d(TAG, "========== SnoreDetector Constructor START ==========");
         Log.d(TAG, "Sample rate: " + sampleRate);
         this.sampleRate = sampleRate;
         
-        // 初始化YAMNet分类器
-        Log.d(TAG, "Creating YAMNetClassifier...");
         try {
             this.yamnetClassifier = new YAMNetClassifier(context);
-            Log.d(TAG, "YAMNetClassifier created successfully");
         } catch (Exception e) {
             Log.e(TAG, "FATAL ERROR: Failed to create YAMNetClassifier", e);
         }
         
-        // 初始化环形缓冲区（大小为窗口的2倍）
         this.ringBuffer = new float[AUDIO_BUFFER_SIZE * 2];
-        Log.d(TAG, "Ring buffer initialized: size=" + ringBuffer.length + ", window=" + AUDIO_BUFFER_SIZE + ", hop=" + HOP_SIZE);
-        Log.d(TAG, "EMA smoothing enabled: alpha=" + EMA_ALPHA);
-        Log.d(TAG, "========== SnoreDetector Constructor END ==========");
+    }
+
+    public float getBackgroundNoiseLevel() {
+        return backgroundNoiseLevel;
     }
     
-    /**
-     * 检测声音类型（改进版：滑动窗口 + EMA平滑）
-     * @param audioBuffer 原始字节数据 (should be 16kHz 16-bit PCM)
-     * @param size 数据大小
-     * @param rms 音频的RMS值
-     * @return 检测结果对象，如果未触发推理则返回 null
-     */
     public YAMNetClassifier.SoundDetectionResult detect(byte[] audioBuffer, int size, double rms) {
         if (yamnetClassifier == null || !yamnetClassifier.isModelLoaded()) {
             Log.e(TAG, "YAMNet模型未加载");
@@ -87,21 +79,25 @@ public class SnoreDetector {
             floatAudioData = AudioUtils.resampleAudio(floatAudioData, this.sampleRate, AUDIO_SAMPLE_RATE);
         }
         
-        // 3. 应用高通滤波器 (去除 < 50Hz 噪声) 并更新背景噪声估值
+        // 3. 应用 80Hz-1500Hz 带通滤波器并更新背景噪声估值
         for (int i = 0; i < floatAudioData.length; i++) {
             float in = floatAudioData[i];
-            // IIR High-pass filter
-            float out = HPF_ALPHA * (hpfLastOut + in - hpfLastIn);
+            // 高通滤波 (>80Hz)
+            float hpfOut = HPF_ALPHA * (hpfLastOut + in - hpfLastIn);
             hpfLastIn = in;
-            hpfLastOut = out;
-            floatAudioData[i] = out;
+            hpfLastOut = hpfOut;
             
-            // 缓慢更新背景噪声水平 (取音频包中最小值的EMA作为基准噪声)
-            float absIn = Math.abs(out);
+            // 低通滤波 (<1500Hz)
+            float lpfOut = LPF_ALPHA * lpfLastOut + (1 - LPF_ALPHA) * hpfOut;
+            lpfLastOut = lpfOut;
+
+            floatAudioData[i] = lpfOut;
+            
+            // 动态低通估计背景音量底噪
+            float absIn = Math.abs(lpfOut);
             if (absIn < backgroundNoiseLevel) {
                 backgroundNoiseLevel = backgroundNoiseLevel * (1 - NOISE_FLOOR_EMA) + absIn * NOISE_FLOOR_EMA;
             } else {
-                // 如果当前能量很高，背景噪声更新极慢，避免打鼾声被计入背景
                 backgroundNoiseLevel = backgroundNoiseLevel * (1 - NOISE_FLOOR_EMA * 0.1f) + absIn * NOISE_FLOOR_EMA * 0.1f;
             }
         }

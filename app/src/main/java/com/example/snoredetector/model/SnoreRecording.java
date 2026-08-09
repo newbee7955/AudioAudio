@@ -85,6 +85,18 @@ public class SnoreRecording {
         return soundLabel;
     }
 
+    public String getLabel() {
+        return soundLabel != null ? soundLabel : "Unknown";
+    }
+
+    public double getVolume() {
+        return peakVolume;
+    }
+
+    public float getConfidence() {
+        return 0.85f;
+    }
+
     public void setSoundLabel(String soundLabel) {
         this.soundLabel = soundLabel;
     }

@@ -35,11 +35,24 @@
     </ScrollView>
 
     <com.google.android.material.button.MaterialButton
+        android:id="@+id/btn_ai_report"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:text="🤖 生成音视频多模态 AI 报告"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="@color/white"
+        android:layout_marginTop="12dp"
+        app:cornerRadius="24dp"
+        android:background="@drawable/bg_glow_button_video"
+        app:backgroundTint="@null" />
+
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/close_button"
+        style="@style/NeonOutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="关闭"
-        android:layout_marginTop="16dp"
-        app:cornerRadius="8dp" />
+        android:layout_marginTop="8dp" />
 
 </LinearLayout>

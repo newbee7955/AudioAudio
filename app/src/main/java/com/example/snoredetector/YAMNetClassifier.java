@@ -28,14 +28,16 @@ public class YAMNetClassifier {
     private List<String> labels;
     private Context context;
     
-    // 打鼾相关标签及其权重定义
+    // 打鼾与呼气异常相关标签及其权重定义
     private static final java.util.Map<String, Float> SNORE_WEIGHTS = new java.util.HashMap<String, Float>() {{
         put("Snoring", 1.0f);
-        put("Breathing", 0.7f);
-        put("Wheeze", 0.8f);
-        put("Snort", 0.8f);
-        put("Gasp", 0.5f);
-        put("Cough", 0.2f);
+        put("Breathing", 0.75f);
+        put("Wheeze", 0.85f);
+        put("Snort", 0.85f);
+        put("Gasp", 0.65f);
+        put("Sigh", 0.4f);
+        put("Throat clearing", 0.5f);
+        put("Cough", 0.3f);
     }};
     
     // YAMNet模型参数

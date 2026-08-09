@@ -69,6 +69,12 @@ public class RecordingTask {
         }
     }
 
+    public long getDuration() {
+        long start = startTime != null ? startTime.getTime() : System.currentTimeMillis();
+        long end = endTime != null ? endTime.getTime() : System.currentTimeMillis();
+        return Math.max(0, end - start);
+    }
+
     public int getRecordingCount() {
         return recordings.size();
     }

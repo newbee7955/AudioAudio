@@ -1,0 +1,32 @@
+{
+  "color": {
+    "background": {
+      "dark": "#090D16",
+      "surface": "#121827",
+      "card": "#1A2234"
+    },
+    "primary": {
+      "cyan": "#06B6D4",
+      "purple": "#8B5CF6"
+    },
+    "accent": {
+      "green": "#10B981",
+      "pink": "#EC4899",
+      "warning": "#F43F5E"
+    },
+    "text": {
+      "primary": "#F8FAFC",
+      "secondary": "#94A3B8",
+      "muted": "#64748B"
+    }
+  },
+  "border": {
+    "glass": "rgba(255, 255, 255, 0.08)",
+    "cyan_glow": "rgba(6, 182, 212, 0.4)"
+  },
+  "borderRadius": {
+    "card": "24dp",
+    "button": "27dp",
+    "small": "12dp"
+  }
+}

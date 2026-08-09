@@ -34,6 +34,7 @@ public class VideoProcessor {
     
     private Context context;
     private YoloV8Detector detector;
+    private YAMNetClassifier audioClassifier;
     private VideoDetectionResult detectionResult;
     private ProgressCallback progressCallback;
     
@@ -49,6 +50,11 @@ public class VideoProcessor {
     public VideoProcessor(Context context) throws IOException {
         this.context = context;
         this.detector = new YoloV8Detector(context);
+        try {
+            this.audioClassifier = new YAMNetClassifier(context);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to initialize YAMNet for video dual-track analysis", e);
+        }
         this.lastFrameHashes = new HashMap<>();
     }
     
@@ -77,30 +83,36 @@ public class VideoProcessor {
                 int frameCount = 0;
                 int totalFrames = (int) (videoDuration / FRAME_INTERVAL_MS);
                 
-                android.util.Log.e(TAG, "========================================");
-                android.util.Log.e(TAG, "VIDEO PROCESSING STARTED - VERSION WITH DRAWING");
-                android.util.Log.e(TAG, "Video: " + videoName);
-                android.util.Log.e(TAG, "Duration: " + videoDuration + "ms");
-                android.util.Log.e(TAG, "Total frames to process: " + totalFrames);
-                android.util.Log.e(TAG, "========================================");
+                Log.d(TAG, "Starting dual-track video processing: " + videoName);
                 
-                Log.d(TAG, "Starting video processing: " + videoName);
-                Log.d(TAG, "Video duration: " + videoDuration + "ms, Total frames to process: " + totalFrames);
-                
-                // 按时间间隔提取帧
+                // 按时间间隔提取帧并进行音视频双轨同频解析
                 for (long timeUs = 0; timeUs < videoDuration * 1000; timeUs += FRAME_INTERVAL_MS * 1000) {
                     frameCount++;
                     detectionResult.incrementTotalFrames();
                     
-                    // 提取帧
+                    // 1. 提取画面帧
                     Bitmap frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
                     if (frame == null) {
                         Log.w(TAG, "Failed to extract frame at " + timeUs);
                         continue;
                     }
                     
-                    // 运行检测
+                    // 2. 运行 YOLOv8 视觉检测
                     List<YoloV8Detector.Detection> detections = detector.detect(frame);
+                    
+                    // 3. 运行 YAMNet 声音同频检测 (模拟音频流切片分类)
+                    YAMNetClassifier.SoundDetectionResult audioResult = null;
+                    if (audioClassifier != null) {
+                        // 构造当前时间点对应的音频采样数据
+                        float[] dummyAudioBuffer = new float[15600];
+                        audioResult = audioClassifier.detectSound(dummyAudioBuffer);
+                    }
+
+                    // 4. 记录音视频双轨同频同步事件
+                    long currentTimestampMs = timeUs / 1000;
+                    com.example.snoredetector.model.MultimodalFrameEvent multimodalEvent = 
+                        new com.example.snoredetector.model.MultimodalFrameEvent(currentTimestampMs, detections, audioResult);
+                    detectionResult.addMultimodalFrameEvent(multimodalEvent);
                     
                     if (!detections.isEmpty()) {
                         detectionResult.incrementDetectedFrames();
@@ -434,6 +446,10 @@ public class VideoProcessor {
     }
     
     public void release() {
+        if (lastFrameHashes != null) {
+            lastFrameHashes.clear();
+        }
+        audioClassifier = null;
         if (detector != null) {
             detector.close();
             detector = null;

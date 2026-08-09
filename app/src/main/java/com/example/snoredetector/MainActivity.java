@@ -75,7 +75,7 @@ public class MainActivity extends AppCompatActivity {
                     public void run() {
                         // 将RMS值转换为近似的dB值
                         double dbValue = 20 * Math.log10(Math.max(volume, 0.001)); // 避免log(0)
-                        volumeText.setText(String.format("音量: %.1f dB | 检测到: %s", dbValue, label));
+                        volumeText.setText(String.format(java.util.Locale.getDefault(), "%.1f dB | %s", dbValue, label));
                     }
                 });
             }

@@ -109,6 +109,14 @@ public class CategorySettingsActivity extends AppCompatActivity {
                 selectAll(false);
             }
         });
+
+        Button btnOpenLlm = findViewById(R.id.btn_open_llm_settings);
+        if (btnOpenLlm != null) {
+            btnOpenLlm.setOnClickListener(v -> {
+                android.content.Intent intent = new android.content.Intent(CategorySettingsActivity.this, LLMSettingsActivity.class);
+                startActivity(intent);
+            });
+        }
     }
     
     private void createCategoryCheckboxes() {

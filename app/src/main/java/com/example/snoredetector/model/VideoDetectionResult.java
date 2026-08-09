@@ -10,6 +10,7 @@ public class VideoDetectionResult {
     private int totalFrames;
     private int detectedFrames;
     private List<DetectedObject> detectedObjects;
+    private List<MultimodalFrameEvent> multimodalEvents;
     
     public VideoDetectionResult(String videoPath, String videoName) {
         this.videoPath = videoPath;
@@ -18,6 +19,17 @@ public class VideoDetectionResult {
         this.totalFrames = 0;
         this.detectedFrames = 0;
         this.detectedObjects = new ArrayList<>();
+        this.multimodalEvents = new ArrayList<>();
+    }
+
+    public void addMultimodalFrameEvent(MultimodalFrameEvent event) {
+        if (event != null) {
+            this.multimodalEvents.add(event);
+        }
+    }
+    
+    public List<MultimodalFrameEvent> getMultimodalEvents() {
+        return multimodalEvents;
     }
     
     public static class DetectedObject {

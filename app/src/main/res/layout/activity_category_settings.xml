@@ -38,7 +38,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:paddingBottom="16dp">
+        android:paddingBottom="12dp">
 
         <Button
             android:id="@+id/select_all_button"
@@ -57,6 +57,17 @@
             android:text="全不选"
             android:textSize="14sp" />
     </LinearLayout>
+
+    <!-- 🤖 多模态大模型配置入口按键 -->
+    <Button
+        android:id="@+id/btn_open_llm_settings"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="🤖 配置多模态大模型 (OpenAI / DeepSeek / Gemini)"
+        android:textSize="14sp"
+        android:paddingBottom="12dp"
+        android:textColor="@color/neon_cyan" />
 
     <!-- 类别列表（可滚动） -->
     <ScrollView

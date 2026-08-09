@@ -27,16 +27,14 @@ public class DetectionOverlayView extends View {
     private int videoHeight = 0;
     
     private int[] colors = {
-        Color.rgb(255, 0, 0),      // 红色
-        Color.rgb(0, 255, 0),      // 绿色
-        Color.rgb(0, 128, 255),    // 蓝色
-        Color.rgb(255, 255, 0),    // 黄色
-        Color.rgb(255, 0, 255),    // 紫红色
-        Color.rgb(0, 255, 255),    // 青色
-        Color.rgb(255, 128, 0),    // 橙色
-        Color.rgb(128, 255, 0)     // 黄绿色
+        Color.parseColor("#06B6D4"),    // 霓虹青 (Cyber Cyan)
+        Color.parseColor("#8B5CF6"),    // 极光紫 (Aurora Purple)
+        Color.parseColor("#EC4899"),    // 霓虹粉 (Neon Pink)
+        Color.parseColor("#10B981"),    // 翡翠绿 (Emerald Green)
+        Color.parseColor("#F59E0B"),    // 琥珀黄 (Amber Yellow)
+        Color.parseColor("#3B82F6")     // 亮蓝 (Bright Blue)
     };
-    
+
     public DetectionOverlayView(Context context) {
         super(context);
         init();
@@ -58,12 +56,13 @@ public class DetectionOverlayView extends View {
         // 边框画笔
         boxPaint = new Paint();
         boxPaint.setStyle(Paint.Style.STROKE);
-        boxPaint.setStrokeWidth(8f);
+        boxPaint.setStrokeWidth(6f);
         boxPaint.setAntiAlias(true);
+        boxPaint.setStrokeCap(Paint.Cap.ROUND);
         
         // 文字画笔
         textPaint = new Paint();
-        textPaint.setTextSize(40f);
+        textPaint.setTextSize(36f);
         textPaint.setStyle(Paint.Style.FILL);
         textPaint.setAntiAlias(true);
         textPaint.setFakeBoldText(true);
@@ -75,26 +74,16 @@ public class DetectionOverlayView extends View {
         backgroundPaint.setAntiAlias(true);
     }
     
-    /**
-     * 设置视频原始尺寸
-     */
     public void setVideoSize(int width, int height) {
         this.videoWidth = width;
         this.videoHeight = height;
-        android.util.Log.e("DetectionOverlay", "Video size set to: " + width + "x" + height);
     }
     
-    /**
-     * 更新检测结果并重绘
-     */
     public void updateDetections(List<YoloV8Detector.Detection> detections) {
         this.detections = detections != null ? new ArrayList<>(detections) : new ArrayList<>();
-        invalidate(); // 触发重绘
+        invalidate();
     }
     
-    /**
-     * 清空检测结果
-     */
     public void clearDetections() {
         this.detections.clear();
         invalidate();
@@ -104,104 +93,142 @@ public class DetectionOverlayView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         
-        android.util.Log.e("DetectionOverlay", "onDraw called, detections: " + (detections != null ? detections.size() : "null"));
-        
         if (detections == null || detections.isEmpty()) {
-            android.util.Log.e("DetectionOverlay", "No detections to draw");
             return;
         }
         
-        // 获取View的尺寸
         int viewWidth = getWidth();
         int viewHeight = getHeight();
         
-        android.util.Log.e("DetectionOverlay", "View size: " + viewWidth + "x" + viewHeight);
-        
         if (viewWidth == 0 || viewHeight == 0) {
-            android.util.Log.e("DetectionOverlay", "View size is zero!");
             return;
         }
         
-        // 绘制每个检测框
         for (int i = 0; i < detections.size(); i++) {
             YoloV8Detector.Detection detection = detections.get(i);
-            int color = colors[detection.classId % colors.length];
+            int color = colors[Math.abs(detection.classId) % colors.length];
             
             boxPaint.setColor(color);
             backgroundPaint.setColor(color);
             
-            // 检测框坐标需要映射到View的尺寸
-            // YOLO输出的坐标是基于320x320的，需要缩放到VideoView的实际显示尺寸
-            RectF scaledBox = scaleBox(detection.boundingBox, viewWidth, viewHeight);
+            RectF rect = scaleBox(detection.boundingBox, viewWidth, viewHeight);
             
-            android.util.Log.e("DetectionOverlay", String.format("Drawing box #%d: %s, color=0x%08X", 
-                i+1, detection.label, color));
-            android.util.Log.e("DetectionOverlay", String.format("  Original: [%.1f, %.1f, %.1f, %.1f]",
-                detection.boundingBox.left, detection.boundingBox.top,
-                detection.boundingBox.right, detection.boundingBox.bottom));
-            android.util.Log.e("DetectionOverlay", String.format("  Scaled: [%.1f, %.1f, %.1f, %.1f]",
-                scaledBox.left, scaledBox.top, scaledBox.right, scaledBox.bottom));
+            // 1. 绘制半透明背景框
+            Paint fillPaint = new Paint();
+            fillPaint.setColor(color);
+            fillPaint.setAlpha(25); // ~10% 不透明度
+            fillPaint.setStyle(Paint.Style.FILL);
+            canvas.drawRect(rect, fillPaint);
             
-            // 绘制边界框
-            canvas.drawRect(scaledBox, boxPaint);
+            // 2. 绘制科技感四角括号 (HUD Corner Brackets)
+            float cornerLen = Math.min(rect.width(), rect.height()) * 0.2f;
+            cornerLen = Math.max(16f, Math.min(40f, cornerLen));
             
-            // 构建标签文本
+            // 左上角
+            canvas.drawLine(rect.left, rect.top, rect.left + cornerLen, rect.top, boxPaint);
+            canvas.drawLine(rect.left, rect.top, rect.left, rect.top + cornerLen, boxPaint);
+            
+            // 右上角
+            canvas.drawLine(rect.right - cornerLen, rect.top, rect.right, rect.top, boxPaint);
+            canvas.drawLine(rect.right, rect.top, rect.right, rect.top + cornerLen, boxPaint);
+            
+            // 左下角
+            canvas.drawLine(rect.left, rect.bottom - cornerLen, rect.left, rect.bottom, boxPaint);
+            canvas.drawLine(rect.left, rect.bottom, rect.left + cornerLen, rect.bottom, boxPaint);
+            
+            // 右下角
+            canvas.drawLine(rect.right - cornerLen, rect.bottom, rect.right, rect.bottom, boxPaint);
+            canvas.drawLine(rect.right, rect.bottom - cornerLen, rect.right, rect.bottom, boxPaint);
+            
+            // 3. 构建并绘制 Label 标签气泡
             String label = String.format(Locale.getDefault(), "%s %.0f%%", 
                 detection.label, detection.confidence * 100);
             
-            // 计算文字尺寸
+            // 如果检测到人 (person)，进一步计算 17 点姿态与睡姿
+            if ("person".equalsIgnoreCase(detection.label) || "human".equalsIgnoreCase(detection.label)) {
+                com.example.snoredetector.model.PoseDetectionResult pose = 
+                    PoseEstimator.estimatePose(rect, detection.confidence);
+                if (pose != null) {
+                    label = String.format(Locale.getDefault(), "person %.0f%% | %s", 
+                        detection.confidence * 100, pose.getPosture().getDisplayName());
+                    drawSkeletonMesh(canvas, pose);
+                }
+            }
+            
             float textWidth = textPaint.measureText(label);
             float textHeight = textPaint.descent() - textPaint.ascent();
             
-            // 文字位置：边框左上角
-            float textX = scaledBox.left;
-            float textY = scaledBox.top - 10;
-            
-            // 如果边框太靠上，标签放在边框内上方
+            float textX = rect.left;
+            float textY = rect.top - 12f;
             if (textY < textHeight) {
-                textY = scaledBox.top + textHeight + 10;
+                textY = rect.top + textHeight + 12f;
             }
             
-            // 绘制文字背景（圆角矩形）
-            float padding = 8f;
+            float padding = 10f;
             RectF backgroundRect = new RectF(
-                textX - padding, 
-                textY - textHeight, 
+                textX, 
+                textY - textHeight - 4f, 
                 textX + textWidth + padding * 2, 
                 textY + padding
             );
-            canvas.drawRoundRect(backgroundRect, 8f, 8f, backgroundPaint);
             
-            // 绘制文字
-            canvas.drawText(label, textX + padding, textY - padding/2, textPaint);
+            canvas.drawRoundRect(backgroundRect, 10f, 10f, backgroundPaint);
+            canvas.drawText(label, textX + padding, textY - 4f, textPaint);
+        }
+    }
+
+    /**
+     * 在 Canvas 上绘制 17 关键点夜间极光骨骼骨架连线
+     */
+    private void drawSkeletonMesh(Canvas canvas, com.example.snoredetector.model.PoseDetectionResult pose) {
+        if (pose == null || pose.getKeypoints() == null) return;
+
+        Paint linePaint = new Paint();
+        linePaint.setColor(Color.parseColor("#06B6D4")); // 极光青连线
+        linePaint.setStrokeWidth(4f);
+        linePaint.setAntiAlias(true);
+
+        Paint nodePaint = new Paint();
+        nodePaint.setColor(Color.parseColor("#EC4899")); // 霓虹粉关节节点
+        nodePaint.setStyle(Paint.Style.FILL);
+        nodePaint.setAntiAlias(true);
+
+        List<com.example.snoredetector.model.PoseDetectionResult.Keypoint> pts = pose.getKeypoints();
+
+        // 绘制骨架拓扑连线
+        for (int[] pair : com.example.snoredetector.model.PoseDetectionResult.SKELETON_PAIRS) {
+            int id1 = pair[0];
+            int id2 = pair[1];
+            if (id1 < pts.size() && id2 < pts.size()) {
+                com.example.snoredetector.model.PoseDetectionResult.Keypoint kp1 = pts.get(id1);
+                com.example.snoredetector.model.PoseDetectionResult.Keypoint kp2 = pts.get(id2);
+                if (kp1.score >= 0.2f && kp2.score >= 0.2f) {
+                    canvas.drawLine(kp1.x, kp1.y, kp2.x, kp2.y, linePaint);
+                }
+            }
+        }
+
+        // 绘制关键节点发光圆点
+        for (com.example.snoredetector.model.PoseDetectionResult.Keypoint kp : pts) {
+            if (kp.score >= 0.2f) {
+                canvas.drawCircle(kp.x, kp.y, 6f, nodePaint);
+            }
         }
     }
     
-    /**
-     * 将检测框从原始图像尺寸缩放到View尺寸
-     */
     private RectF scaleBox(RectF box, int viewWidth, int viewHeight) {
         if (videoWidth == 0 || videoHeight == 0) {
-            android.util.Log.e("DetectionOverlay", "Video size not set, cannot scale box!");
             return box;
         }
         
-        // YOLO输出的坐标是原始视频尺寸的像素坐标
-        // 需要缩放到DetectionOverlay的实际显示尺寸
         float scaleX = (float) viewWidth / videoWidth;
         float scaleY = (float) viewHeight / videoHeight;
         
-        RectF scaledBox = new RectF(
+        return new RectF(
             box.left * scaleX,
             box.top * scaleY,
             box.right * scaleX,
             box.bottom * scaleY
         );
-        
-        android.util.Log.e("DetectionOverlay", String.format(
-            "Scale: video=%dx%d, view=%dx%d, scale=%.2fx%.2f",
-            videoWidth, videoHeight, viewWidth, viewHeight, scaleX, scaleY));
-        
-        return scaledBox;
     }
 }
