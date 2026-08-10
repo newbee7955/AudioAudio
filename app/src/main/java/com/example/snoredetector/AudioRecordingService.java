@@ -387,7 +387,7 @@ public class AudioRecordingService extends Service {
     private static final long MIN_RECORDING_MS = 3000;        // 最短录音3秒
     private static final long MAX_RECORDING_MS = 120000;      // 最长录音120秒
     private static final long MIN_INTERVAL_MS = 1000;         // 录音间隔1秒
-    private static final long QUIET_STOP_THRESHOLD_MS = 5000; // 优化：增加到5秒，超过5秒检测不到声音才停止录音
+    private static final long QUIET_STOP_THRESHOLD_MS = 3500; // 精准切断：3.5秒检测不到目标声音即自动切断保存
     
     // 识别准确度控制（使用 MainActivity 中定义的默认值，确保一致性）
     private static float CONFIDENCE_THRESHOLD = MainActivity.DEFAULT_CONFIDENCE_THRESHOLD;  // 将从配置读取，默认45%
@@ -498,8 +498,14 @@ public class AudioRecordingService extends Service {
                                 label, rawConfidence, snoreScore);
                         }
                         
-                        // 关键修复：只有在通过目标过滤（识别到打鼾或目标声音事件）时才更新最后有效发声时间
-                        if (passFilter && isCurrentlyRecordingAudio) {
+                        boolean isIgnorableNoise = "Silence".equalsIgnoreCase(label) 
+                            || "Background noise".equalsIgnoreCase(label) 
+                            || "Noise".equalsIgnoreCase(label) 
+                            || "Wind".equalsIgnoreCase(label)
+                            || "Hum".equalsIgnoreCase(label);
+
+                        // 关键修复：只有在检测到强目标事件且非环境背景杂音时，才刷新最后发声时间延长录音
+                        if (passFilter && !isIgnorableNoise && isCurrentlyRecordingAudio) {
                             lastPositiveSoundTime = System.currentTimeMillis();
                         }
                         
