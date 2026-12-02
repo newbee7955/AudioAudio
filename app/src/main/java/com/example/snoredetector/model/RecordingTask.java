@@ -11,6 +11,16 @@ public class RecordingTask {
     private int taskId;
     private Date startTime;
     private Date endTime;
+    private String endReason = "active";
+    private String detail = "";
+    private long lastSampleAt;
+
+    public String getEndReason() { return endReason; }
+    public void setEndReason(String value) { endReason = value; }
+    public String getDetail() { return detail; }
+    public void setDetail(String value) { detail = value; }
+    public long getLastSampleAt() { return lastSampleAt; }
+    public void setLastSampleAt(long value) { lastSampleAt = value; }
     private List<SnoreRecording> recordings; // 此任务下的所有录音记录
     private boolean isActive; // 是否正在运行
 
@@ -75,8 +85,13 @@ public class RecordingTask {
         return Math.max(0, end - start);
     }
 
+    private Integer summaryRecordingCount;
+
+    /** History lists read the saved count directly from SQLite. */
+    public void setSummaryRecordingCount(int count) { summaryRecordingCount = count; }
+
     public int getRecordingCount() {
-        return recordings.size();
+        return summaryRecordingCount != null ? summaryRecordingCount : recordings.size();
     }
 
     @Override

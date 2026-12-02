@@ -27,6 +27,8 @@ public class YAMNetClassifier {
     private Interpreter interpreter;
     private List<String> labels;
     private Context context;
+    private final TensorBuffer inputTensor = TensorBuffer.createFixedSize(new int[]{1, YAMNetClassifier.INPUT_SIZE}, org.tensorflow.lite.DataType.FLOAT32);
+    private final TensorBuffer outputTensor = TensorBuffer.createFixedSize(new int[]{1, 521}, org.tensorflow.lite.DataType.FLOAT32);
     
     // 打鼾与呼气异常相关标签及其权重定义
     private static final java.util.Map<String, Float> SNORE_WEIGHTS = new java.util.HashMap<String, Float>() {{
@@ -41,7 +43,7 @@ public class YAMNetClassifier {
     }};
     
     // YAMNet模型参数
-    private static final int INPUT_SIZE = 15600; // YAMNet期望的输入大小 (约1秒的16kHz音频)
+    static final int INPUT_SIZE = 15600; // YAMNet期望的输入大小 (约1秒的16kHz音频)
     private static final int SAMPLE_RATE = 16000; // YAMNet期望的采样率
     
     public YAMNetClassifier(Context context) {
@@ -145,12 +147,11 @@ public class YAMNetClassifier {
         }
         
         // 确保输入数据大小正确
-        float[] processedAudioData = preprocessAudio(audioData);
+        float[] processedAudioData = audioData.length == INPUT_SIZE ? audioData : preprocessAudio(audioData);
         
-        // 创建输入和输出张量
-        TensorBuffer inputTensor = TensorBuffer.createFixedSize(new int[]{1, INPUT_SIZE}, org.tensorflow.lite.DataType.FLOAT32);
-        TensorBuffer outputTensor = TensorBuffer.createFixedSize(new int[]{1, 521}, org.tensorflow.lite.DataType.FLOAT32);
-        
+        // The interpreter and its tensor storage belong to this classifier instance.
+        inputTensor.getBuffer().rewind();
+        outputTensor.getBuffer().rewind();
         // 加载输入数据
         inputTensor.loadArray(processedAudioData);
         

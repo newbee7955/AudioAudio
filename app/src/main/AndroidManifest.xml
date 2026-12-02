@@ -1,29 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.example.snoredetector">
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 音频录制权限 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 写入外部存储权限 -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- 读取外部存储权限 -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- 在后台运行的权限（Android 10+） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- 前台服务麦克风权限（Android 14+） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- 开机启动服务权限（可选） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 开机后恢复中断记录及可选提醒 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 请求忽略电池优化权限 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 唤醒锁权限 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Android 13+ 的媒体访问权限 -->
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- Android 13+ 的通知权限 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 网络权限（用于视频处理可能需要） -->
+    <!-- 网络权限用于用户配置的多模态分析 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -102,7 +100,12 @@
             android:label="🤖 多模态大模型配置"
             android:exported="false" />
         
+        <activity android:name=".HistoryActivity" android:exported="false" android:label="历史记录" />
+        <activity android:name=".MonitoringSettingsActivity" android:exported="false" android:label="监测设置" />
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync" tools:node="merge" />
         <service
+            android:stopWithTask="false"
             android:name=".AudioRecordingService"
             android:enabled="true"
             android:exported="false"

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg_dark">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingStart="12dp" android:paddingEnd="12dp">
+        <Button android:id="@+id/back_button" style="@style/MonitorSecondary" android:layout_width="wrap_content" android:text="返回"/>
+        <TextView style="@style/MonitorBody" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="12dp"
+            android:text="历史记录" android:textSize="22sp" android:textStyle="bold"/>
+        <Button android:id="@+id/manage_history" style="@style/MonitorSecondary" android:layout_width="wrap_content" android:text="批量管理"/>
+    </LinearLayout>
+    <com.google.android.material.tabs.TabLayout android:id="@+id/history_sources" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="@color/bg_dark" app:tabSelectedTextColor="@color/capture_action" app:tabTextColor="@color/text_secondary" app:tabIndicatorColor="@color/capture_action"/>
+    <TextView android:id="@+id/history_empty" style="@style/MonitorBody" android:padding="24dp" android:gravity="center"/>
+    <ListView android:id="@+id/history_entries" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:divider="@color/card_border" android:dividerHeight="1dp"/>
+</LinearLayout>

@@ -1,473 +1,331 @@
 package com.example.snoredetector;
 
+import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
+import android.database.DatabaseUtils;
+import android.database.sqlite.SQLiteDatabase;
 import android.os.Environment;
 import android.util.Log;
 
 import com.example.snoredetector.model.RecordingTask;
 import com.example.snoredetector.model.SnoreRecording;
-
 import java.io.File;
-import java.text.SimpleDateFormat;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
-/**
- * 任务和录音记录管理器
- */
-public class TaskManager {
-    private static final String TAG = "TaskManager";
+public final class TaskManager {
     private static TaskManager instance;
-    
-    private Map<Integer, RecordingTask> activeTasks; // 活跃的任务
-    private Map<Integer, RecordingTask> completedTasks; // 已完成的任务
-    private Map<Integer, List<SnoreRecording>> recordingsByTask; // 按任务分组的录音记录
-    private Context context;
-    
-    private int currentTaskId = 0;
-    private int currentRecordingId = 0;
-    
-    public static synchronized TaskManager getInstance(Context context) {
-        if (instance == null) {
-            instance = new TaskManager(context.getApplicationContext());
+    private final Context context;
+    private final SQLiteDatabase db;
+    private volatile long clipRevision;
+    private int interruptedOnOpen;
+
+    private int bootCount() {
+        if (android.os.Build.VERSION.SDK_INT < 24) return -1;
+        return android.provider.Settings.Global.getInt(context.getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, -1);
+    }
+
+    synchronized int restartReminderCandidate(int boot, boolean receivedBoot) {
+        try (Cursor c = db.rawQuery("SELECT id,state,boot FROM sessions WHERE state!='deleting' ORDER BY id DESC LIMIT 1", null)) {
+            if (!c.moveToFirst() || !"interrupted".equals(c.getString(1)) || c.isNull(2)) return 0;
+            int id = c.getInt(0), previous = c.getInt(2);
+            if (boot >= 0 && previous >= 0) {
+                if (boot != previous) return id;
+                // The same boot already recovered a stopped process. A later boot is unrelated.
+                acknowledgeRestart(id);
+            } else if (receivedBoot && interruptedOnOpen == id) return id;
+            return 0;
         }
+    }
+
+    synchronized void acknowledgeRestart(int sessionId) {
+        db.execSQL("UPDATE sessions SET boot=NULL WHERE id=? AND state='interrupted'", new Object[]{sessionId});
+    }
+
+    synchronized void remindAfterRestart(boolean receivedBoot) {
+        int id = restartReminderCandidate(bootCount(), receivedBoot);
+        if (id == 0) return;
+        try {
+            new NotificationHelper(context).remindAfterRestart(id);
+        } catch (RuntimeException error) {
+            Log.w("TaskManager", "重启提醒暂未送达", error);
+            return;
+        }
+        acknowledgeRestart(id);
+    }
+
+    long clipRevision() { return clipRevision; }
+
+    public static synchronized TaskManager getInstance(Context context) {
+        if (instance == null) instance = new TaskManager(context.getApplicationContext());
         return instance;
     }
-    
-    private TaskManager(Context context) {
+
+    TaskManager(Context context) {
         this.context = context;
-        this.activeTasks = new HashMap<>();
-        this.completedTasks = new HashMap<>(); 
-        this.recordingsByTask = new HashMap<>();
-        loadFromDisk(); // 启动时从磁盘加载
+        db = new RecordingDatabase(context).getWritableDatabase();
+        recoverAfterProcessExit();
     }
 
-    private synchronized void saveToDisk() {
-        try {
-            org.json.JSONObject root = new org.json.JSONObject();
-            root.put("currentTaskId", currentTaskId);
-            root.put("currentRecordingId", currentRecordingId);
+    synchronized void close() { db.close(); }
 
-            org.json.JSONArray tasksArray = new org.json.JSONArray();
-            List<RecordingTask> allTasks = getAllTasks();
-            for (RecordingTask task : allTasks) {
-                org.json.JSONObject tJson = new org.json.JSONObject();
-                tJson.put("id", task.getTaskId());
-                tJson.put("start", task.getStartTime().getTime());
-                if (task.getEndTime() != null) tJson.put("end", task.getEndTime().getTime());
-                tJson.put("active", task.isActive());
-                
-                org.json.JSONArray recArray = new org.json.JSONArray();
-                List<SnoreRecording> recs = getRecordingsForTask(task.getTaskId());
-                for (SnoreRecording r : recs) {
-                    org.json.JSONObject rJson = new org.json.JSONObject();
-                    rJson.put("id", r.getRecordingId());
-                    rJson.put("tid", r.getTaskId());
-                    rJson.put("start", r.getStartTime().getTime());
-                    if (r.getEndTime() != null) rJson.put("end", r.getEndTime().getTime());
-                    rJson.put("path", r.getFilePath());
-                    rJson.put("size", r.getFileSize());
-                    rJson.put("vol", r.getPeakVolume());
-                    rJson.put("label", r.getSoundLabel());
-                    recArray.put(rJson);
-                }
-                tJson.put("recordings", recArray);
-                tasksArray.put(tJson);
-            }
-            root.put("tasks", tasksArray);
-
-            java.io.File file = new java.io.File(context.getFilesDir(), "tasks_metadata.json");
-            java.io.FileWriter writer = new java.io.FileWriter(file);
-            writer.write(root.toString());
-            writer.close();
-        } catch (Exception e) {
-            Log.e(TAG, "Error saving tasks to disk", e);
-        }
-    }
-
-    private synchronized void loadFromDisk() {
-        java.io.File file = new java.io.File(context.getFilesDir(), "tasks_metadata.json");
-        if (!file.exists()) return;
-
-        try {
-            java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            reader.close();
-
-            org.json.JSONObject root = new org.json.JSONObject(sb.toString());
-            currentTaskId = root.optInt("currentTaskId", 0);
-            currentRecordingId = root.optInt("currentRecordingId", 0);
-
-            org.json.JSONArray tasksArray = root.optJSONArray("tasks");
-            if (tasksArray != null) {
-                for (int i = 0; i < tasksArray.length(); i++) {
-                    org.json.JSONObject tJson = tasksArray.getJSONObject(i);
-                    int tid = tJson.getInt("id");
-                    RecordingTask task = new RecordingTask(tid);
-                    task.setStartTime(new java.util.Date(tJson.getLong("start")));
-                    if (tJson.has("end")) task.setEndTime(new java.util.Date(tJson.getLong("end")));
-                    task.setActive(tJson.getBoolean("active"));
-
-                    List<SnoreRecording> recList = new ArrayList<>();
-                    org.json.JSONArray recArray = tJson.optJSONArray("recordings");
-                    if (recArray != null) {
-                        for (int j = 0; j < recArray.length(); j++) {
-                            org.json.JSONObject rJson = recArray.getJSONObject(j);
-                            SnoreRecording r = new SnoreRecording(rJson.getInt("id"), rJson.getInt("tid"));
-                            r.setStartTime(new java.util.Date(rJson.getLong("start")));
-                            if (rJson.has("end")) r.setEndTime(new java.util.Date(rJson.getLong("end")));
-                            r.setFilePath(rJson.optString("path"));
-                            r.setFileSize(rJson.optLong("size"));
-                            r.setPeakVolume(rJson.optDouble("vol"));
-                            r.setSoundLabel(rJson.optString("label"));
-                            recList.add(r);
-                        }
+    private void recoverAfterProcessExit() {
+        finishDeletions();
+        try (Cursor c = db.rawQuery("SELECT id,session,started,label,path,rate FROM clips WHERE state='pending'", null)) {
+            while (c.moveToNext()) {
+                File file = new File(c.getString(4));
+                try {
+                    if (WaveClip.recover(file, c.getInt(5))) {
+                        publishClip(c.getInt(0), c.getInt(1), c.getLong(2), c.getString(3), file, c.getInt(5), 0);
+                    } else if (file.getParentFile() != null && file.getParentFile().canRead() && !file.exists() && WaveClip.partial(file).length() <= 44) {
+                        db.delete("clips", "id=?", id(c.getInt(0)));
+                        removeFile(WaveClip.partial(file));
                     }
-                    
-                    recordingsByTask.put(tid, recList);
-                    if (task.isActive()) activeTasks.put(tid, task);
-                    else completedTasks.put(tid, task);
+                } catch (IOException e) {
+                    Log.w("TaskManager", "保留未完成片段，稍后重试", e);
                 }
             }
-        } catch (Exception e) {
-            Log.e(TAG, "Error loading tasks from disk", e);
         }
+        try (Cursor c = db.rawQuery("SELECT id,path FROM clips WHERE state='unavailable'", null)) {
+            while (c.moveToNext()) {
+                File file = new File(c.getString(1));
+                if (file.getName().endsWith(".pcm")) {
+                    file = new File(file.getParentFile(), file.getName().substring(0, file.getName().length() - 4) + ".wav");
+                }
+                if (WaveClip.isPlayable(file)) db.execSQL("UPDATE clips SET state='saved',size=?,path=? WHERE id=?",
+                        new Object[]{file.length(), file.getPath(), c.getInt(0)});
+            }
+        }
+        interruptedOnOpen = (int) DatabaseUtils.longForQuery(db,
+                "SELECT COALESCE(MAX(id),0) FROM sessions WHERE state='active'", null);
+        int boot = bootCount();
+        db.execSQL("UPDATE sessions SET state='interrupted', ended=sampled, detail='采集进程已结束', " +
+                "boot=CASE WHEN boot=? AND ?>=0 THEN NULL ELSE boot END WHERE state='active'", new Object[]{boot, boot});
     }
 
-    /**
-     * 创建新任务
-     */
     public synchronized RecordingTask createNewTask() {
-        currentTaskId++;
-        RecordingTask task = new RecordingTask(currentTaskId);
-        activeTasks.put(currentTaskId, task);
-        recordingsByTask.put(currentTaskId, new ArrayList<>());
-        
-        Log.d(TAG, "Created new task: " + currentTaskId);
-        saveToDisk();
-        return task;
+        long now = System.currentTimeMillis();
+        ContentValues v = new ContentValues();
+        v.put("started", now); v.put("sampled", now); v.put("state", "active"); v.put("boot", bootCount());
+        db.beginTransaction();
+        try {
+            // A previous stop may have failed to commit (e.g. storage full). The service owns the sole capture slot.
+            db.execSQL("UPDATE sessions SET state='interrupted',ended=sampled,boot=NULL,detail='上次保存被中断' WHERE state='active'");
+            int id = (int) db.insertOrThrow("sessions", null, v);
+            db.setTransactionSuccessful();
+            return getTask(id);
+        } finally { db.endTransaction(); }
     }
-    
-    /**
-     * 结束指定任务
-     */
-    public synchronized void finishTask(int taskId) {
-        RecordingTask task = activeTasks.get(taskId);
-        if (task != null) {
-            task.setActive(false);
-            // 将任务从活跃任务移动到已完成任务
-            activeTasks.remove(taskId);
-            completedTasks.put(taskId, task); // 新增：保存到已完成任务
-            Log.d(TAG, "Finished task: " + taskId);
-            saveToDisk();
-        }
+
+    synchronized void checkpoint(int taskId, long sampled) {
+        db.execSQL("UPDATE sessions SET sampled=MAX(sampled,?) WHERE id=? AND state='active'", new Object[]{sampled, taskId});
     }
-    
-    /**
-     * 获取活跃任务数量
-     */
-    public synchronized int getActiveTaskCount() {
-        return activeTasks.size();
+
+    public synchronized void finishTask(int taskId) { finishTask(taskId, false, "", System.currentTimeMillis()); }
+
+    synchronized void finishTask(int taskId, boolean interrupted, String detail, long sampled) {
+        db.execSQL("UPDATE sessions SET sampled=MAX(sampled,?),ended=MAX(sampled,?),state=?,detail=?,boot=NULL WHERE id=? AND state='active'",
+                new Object[]{sampled, sampled, interrupted ? "interrupted" : "completed", detail, taskId});
     }
-    
-    /**
-     * 获取已完成任务数量
-     */
-    public synchronized int getCompletedTaskCount() {
-        return completedTasks.size();
+
+    public synchronized SnoreRecording reserveRecording(int taskId, String label, int rate, long started) throws IOException {
+        if (rate <= 0 || !active(taskId)) throw new IOException("监测已结束");
+        File dir = new File(recordingsDir(), "task_" + taskId);
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法创建录音目录");
+        db.beginTransaction();
+        try {
+            ContentValues v = new ContentValues();
+            v.put("session", taskId); v.put("started", started); v.put("label", label);
+            v.put("rate", rate); v.put("state", "pending"); v.put("path", "");
+            int clipId = (int) db.insertOrThrow("clips", null, v);
+            File wav = new File(dir, "clip_" + clipId + ".wav");
+            v.clear(); v.put("path", wav.getPath()); db.update("clips", v, "id=?", id(clipId));
+            SnoreRecording clip = new SnoreRecording(clipId, taskId);
+            clip.setFilePath(wav.getPath()); clip.setStartTime(new Date(started)); clip.setSoundLabel(label);
+            db.setTransactionSuccessful();
+            return clip;
+        } finally { db.endTransaction(); }
     }
-    
-    /**
-     * 获取总任务数量
-     */
-    public synchronized int getTotalTaskCount() {
-        return activeTasks.size() + completedTasks.size();
-    }
-    
-    /**
-     * 获取所有活跃任务
-     */
-    public synchronized List<RecordingTask> getActiveTasks() {
-        return new ArrayList<>(activeTasks.values());
-    }
-    
-    /**
-     * 获取所有已完成任务
-     */
-    public synchronized List<RecordingTask> getCompletedTasks() {
-        return new ArrayList<>(completedTasks.values());
-    }
-    
-    /**
-     * 获取所有任务（活跃+已完成）
-     */
-    public synchronized List<RecordingTask> getAllTasks() {
-        List<RecordingTask> allTasks = new ArrayList<>();
-        allTasks.addAll(activeTasks.values());
-        allTasks.addAll(completedTasks.values());
-        return allTasks;
-    }
-    
-    /**
-     * 获取指定任务
-     */
-    public synchronized RecordingTask getTask(int taskId) {
-        RecordingTask task = activeTasks.get(taskId);
-        if (task == null) {
-            task = completedTasks.get(taskId); // 检查已完成任务
-        }
-        return task;
-    }
-    
-    /**
-     * 创建新的录音记录
-     */
-    public synchronized SnoreRecording createNewRecording(int taskId, String label) {
-        currentRecordingId++;
-        SnoreRecording recording = new SnoreRecording(currentRecordingId, taskId);
-        recording.setSoundLabel(label);
-        
-        // 生成录音文件路径
-        String filePath = generateRecordingFilePath(taskId, currentRecordingId, label);
-        recording.setFilePath(filePath);
-        
-        // 添加到任务的录音列表
-        List<SnoreRecording> recordings = recordingsByTask.get(taskId);
-        if (recordings != null) {
-            recordings.add(recording);
-        }
-        
-        // 同时添加到任务对象中
-        RecordingTask task = activeTasks.get(taskId);
-        if (task != null) {
-            task.addRecording(recording);
-        }
-        
-        Log.d(TAG, "Created new recording: " + currentRecordingId + " for task: " + taskId);
-        return recording;
-    }
-    
-    /**
-     * 完成录音记录
-     */
-    public synchronized void finishRecording(SnoreRecording recording, double peakVolume) {
-        if (recording != null) {
-            recording.setEndTime(new Date());
-            recording.setPeakVolume(peakVolume);
-            
-            // 设置文件大小
-            if (recording.getFilePath() != null) {
-                File file = new File(recording.getFilePath());
-                if (file.exists()) {
-                    recording.setFileSize(file.length());
-                }
-            }
-            
-            Log.d(TAG, "Finished recording: " + recording.getRecordingId() + 
-                  " with peak volume: " + peakVolume + 
-                  " and file size: " + recording.getFileSize());
-            saveToDisk();
-        }
-    }
-    
-    /**
-     * 获取指定任务的所有录音记录
-     */
-    public synchronized List<SnoreRecording> getRecordingsForTask(int taskId) {
-        List<SnoreRecording> recordings = recordingsByTask.get(taskId);
-        return recordings != null ? new ArrayList<>(recordings) : new ArrayList<>();
-    }
-    
-    /**
-     * 获取总的录音记录数
-     */
-    public synchronized int getTotalRecordingCount() {
-        int total = 0;
-        for (List<SnoreRecording> recordings : recordingsByTask.values()) {
-            total += recordings.size();
-        }
-        return total;
-    }
-    
-    /**
-     * 生成录音文件路径
-     */
-    private String generateRecordingFilePath(int taskId, int recordingId, String label) {
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.getDefault());
-        String timestamp = sdf.format(new Date());
-        
-        // 创建录音文件夹
-        File recordingsDir = new File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "SoundRecordings");
-        if (!recordingsDir.exists()) {
-            recordingsDir.mkdirs();
-        }
-        
-        // 创建按任务分类的子文件夹
-        File taskDir = new File(recordingsDir, "task_" + taskId);
-        if (!taskDir.exists()) {
-            taskDir.mkdirs();
-        }
-        
-        // 清理 label 中的非法文件名字符
-        String safeLabel = label.replaceAll("[^a-zA-Z0-9.-]", "_");
-        
-        // 生成文件名
-        String fileName = "sound_" + safeLabel + "_" + recordingId + "_" + timestamp + ".pcm";
-        return new File(taskDir, fileName).getAbsolutePath();
-    }
-    
-    /**
-     * 获取当前任务ID
-     */
-    public int getCurrentTaskId() {
-        return currentTaskId;
-    }
-    
-    /**
-     * 获取当前录音ID
-     */
-    public int getCurrentRecordingId() {
-        return currentRecordingId;
-    }
-    
-    /**
-     * 删除指定任务及其所有录音
-     * @param taskId 任务ID
-     * @return 是否成功删除
-     */
-    public synchronized boolean deleteTask(int taskId) {
-        Log.d(TAG, "Deleting task: " + taskId);
-        
-        // 1. 删除所有录音文件
-        List<SnoreRecording> recordings = recordingsByTask.get(taskId);
-        if (recordings != null) {
-            for (SnoreRecording recording : recordings) {
-                deleteRecordingFile(recording);
-            }
-        }
-        
-        // 2. 删除任务文件夹
-        File recordingsDir = new File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "SoundRecordings");
-        File taskDir = new File(recordingsDir, "task_" + taskId);
-        if (taskDir.exists()) {
-            deleteDirectory(taskDir);
-        }
-        
-        // 3. 从内存中移除
-        recordingsByTask.remove(taskId);
-        RecordingTask removed = activeTasks.remove(taskId);
-        if (removed == null) {
-            removed = completedTasks.remove(taskId);
-        }
-        
-        // 4. 如果所有任务都被删除了，重置ID计数器
-        if (activeTasks.isEmpty() && completedTasks.isEmpty()) {
-            Log.d(TAG, "All tasks deleted, resetting ID counters");
-            currentTaskId = 0;
-            currentRecordingId = 0;
-        }
-        
-        // 5. 保存到磁盘
-        saveToDisk();
-        
-        Log.d(TAG, "Task " + taskId + " deleted successfully");
-        return removed != null;
-    }
-    
-    /**
-     * 删除指定录音
-     * @param taskId 任务ID
-     * @param recordingId 录音ID
-     * @return 是否成功删除
-     */
-    public synchronized boolean deleteRecording(int taskId, int recordingId) {
-        Log.d(TAG, "Deleting recording: " + recordingId + " from task: " + taskId);
-        
-        List<SnoreRecording> recordings = recordingsByTask.get(taskId);
-        if (recordings == null) {
-            return false;
-        }
-        
-        // 查找并删除录音
-        SnoreRecording toDelete = null;
-        for (SnoreRecording recording : recordings) {
-            if (recording.getRecordingId() == recordingId) {
-                toDelete = recording;
-                break;
-            }
-        }
-        
-        if (toDelete != null) {
-            // 删除文件
-            deleteRecordingFile(toDelete);
-            
-            // 从列表中移除
-            recordings.remove(toDelete);
-            
-            // 也从任务对象中移除
-            RecordingTask task = getTask(taskId);
-            if (task != null) {
-                task.removeRecording(toDelete);
-            }
-            
-            // 保存到磁盘
-            saveToDisk();
-            
-            Log.d(TAG, "Recording " + recordingId + " deleted successfully");
+
+    public synchronized boolean completeRecording(SnoreRecording clip, double peak) throws IOException {
+        try (Cursor c = db.rawQuery("SELECT rate,state FROM clips WHERE id=?", id(clip.getRecordingId()))) {
+            if (!c.moveToFirst()) return false;
+            if ("saved".equals(c.getString(1))) return true;
+            if (!"pending".equals(c.getString(1))) return false;
+            int rate = c.getInt(0);
+            File file = new File(clip.getFilePath());
+            if (!WaveClip.recover(file, rate)) return false;
+            publishClip(clip.getRecordingId(), clip.getTaskId(), clip.getStartTime().getTime(), clip.getSoundLabel(), file, rate, peak);
+            clipRevision++;
             return true;
         }
-        
+    }
+
+    private void publishClip(int clipId, int taskId, long started, String label, File file, int rate, double peak) {
+        long end = started + (file.length() - 44) * 1000L / (2L * rate);
+        ContentValues v = new ContentValues();
+        v.put("ended", end); v.put("label", label); v.put("size", file.length()); v.put("peak", peak); v.put("state", "saved");
+        db.beginTransaction();
+        try {
+            db.update("clips", v, "id=? AND state='pending'", id(clipId));
+            db.execSQL("UPDATE sessions SET sampled=MAX(sampled,?), " +
+                    "ended=CASE WHEN state='interrupted' THEN MAX(COALESCE(ended,sampled),?) ELSE ended END WHERE id=?",
+                    new Object[]{end, end, taskId});
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    private File recordingsDir() {
+        File music = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC);
+        return new File(music != null ? music : context.getFilesDir(), "SoundRecordings");
+    }
+
+    private static String[] id(int id) { return new String[]{String.valueOf(id)}; }
+
+    private boolean active(int taskId) {
+        return DatabaseUtils.longForQuery(db, "SELECT COUNT(*) FROM sessions WHERE id=? AND state='active'", id(taskId)) != 0;
+    }
+
+    public synchronized int getActiveTaskCount() {
+        return (int) DatabaseUtils.longForQuery(db, "SELECT COUNT(*) FROM sessions WHERE state='active'", null);
+    }
+
+    public synchronized int getTotalRecordingCount() {
+        return (int) DatabaseUtils.longForQuery(db, "SELECT COUNT(*) FROM clips WHERE state='saved'", null);
+    }
+
+    synchronized int savedCount(int taskId) {
+        return (int) DatabaseUtils.longForQuery(db, "SELECT COUNT(*) FROM clips WHERE state='saved' AND session=?", id(taskId));
+    }
+
+    public synchronized List<SnoreRecording> getRecordingsForTask(int taskId) {
+        List<SnoreRecording> out = new ArrayList<>();
+        try (Cursor c = db.rawQuery("SELECT id,started,ended,label,path,size,peak FROM clips WHERE session=? AND state='saved' ORDER BY started", id(taskId))) {
+            while (c.moveToNext()) {
+                SnoreRecording r = new SnoreRecording(c.getInt(0), taskId);
+                r.setStartTime(new Date(c.getLong(1))); r.setEndTime(new Date(c.getLong(2))); r.setSoundLabel(c.getString(3));
+                r.setFilePath(c.getString(4)); r.setFileSize(c.getLong(5)); r.setPeakVolume(c.getDouble(6));
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    private RecordingTask readTask(Cursor c, boolean includeClips) {
+        RecordingTask t = new RecordingTask(c.getInt(0));
+        t.setStartTime(new Date(c.getLong(1))); t.setLastSampleAt(c.getLong(2));
+        if (!c.isNull(3)) t.setEndTime(new Date(c.getLong(3)));
+        t.setEndReason(c.getString(4)); t.setActive("active".equals(t.getEndReason())); t.setDetail(c.getString(5));
+        if (includeClips) {
+            for (SnoreRecording r : getRecordingsForTask(t.getTaskId())) t.addRecording(r);
+        } else t.setSummaryRecordingCount(c.getInt(6));
+        return t;
+    }
+
+    private static final String SESSIONS = " FROM sessions s WHERE s.state!='deleting'";
+    private static final String FIELDS = "SELECT s.id,s.started,s.sampled,s.ended,s.state,s.detail";
+    private static final String SUMMARY = FIELDS +
+            ",(SELECT COUNT(*) FROM clips c WHERE c.session=s.id AND c.state='saved')" + SESSIONS;
+
+    public synchronized RecordingTask getTask(int taskId) {
+        try (Cursor c = db.rawQuery(FIELDS + SESSIONS + " AND s.id=?", id(taskId))) {
+            return c.moveToFirst() ? readTask(c, true) : null;
+        }
+    }
+
+    public synchronized RecordingTask getLatestTask() {
+        try (Cursor c = db.rawQuery(FIELDS + SESSIONS + " ORDER BY s.id DESC LIMIT 1", null)) {
+            return c.moveToFirst() ? readTask(c, true) : null;
+        }
+    }
+
+    synchronized RecordingTask latestSummary() {
+        try (Cursor c = db.rawQuery(SUMMARY + " ORDER BY s.id DESC LIMIT 1", null)) {
+            return c.moveToFirst() ? readTask(c, false) : null;
+        }
+    }
+
+    public synchronized List<RecordingTask> getAllTasks() { return listTasks(true); }
+
+    synchronized List<RecordingTask> getTaskSummaries() { return listTasks(false); }
+
+    private List<RecordingTask> listTasks(boolean includeClips) {
+        List<RecordingTask> out = new ArrayList<>();
+        String query = includeClips ? FIELDS + SESSIONS : SUMMARY;
+        try (Cursor c = db.rawQuery(query + " ORDER BY s.started DESC,s.id DESC", null)) {
+            while (c.moveToNext()) out.add(readTask(c, includeClips));
+        }
+        return out;
+    }
+
+    // Commit logical deletion first so an unavailable volume or process death only delays cleanup.
+    public boolean deleteTask(int taskId) {
+        ContentValues deleted = new ContentValues();
+        deleted.put("state", "deleting");
+        db.beginTransaction();
+        try {
+            if (db.update("sessions", deleted, "id=? AND state!='active'", id(taskId)) == 0) return false;
+            db.update("clips", deleted, "session=?", id(taskId));
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+        synchronized (this) { clipRevision++; }
+        finishDeletions();
+        return true;
+    }
+
+    public boolean deleteRecording(int taskId, int recordingId) {
+        ContentValues deleted = new ContentValues();
+        deleted.put("state", "deleting");
+        String[] ids = {String.valueOf(taskId), String.valueOf(recordingId)};
+        if (db.update("clips", deleted, "session=? AND id=? AND state='saved'", ids) == 0) return false;
+        synchronized (this) { clipRevision++; }
+        finishDeletions();
+        return true;
+    }
+
+    private void finishDeletions() {
+        try (Cursor c = db.rawQuery("SELECT c.id,c.path,s.state FROM clips c JOIN sessions s ON s.id=c.session WHERE c.state='deleting'", null)) {
+            while (c.moveToNext()) {
+                if (deleteAudioFiles(new File(c.getString(1)), "deleting".equals(c.getString(2)))) db.delete("clips", "id=? AND state='deleting'", id(c.getInt(0)));
+            }
+        }
+        db.execSQL("DELETE FROM sessions WHERE state='deleting' AND NOT EXISTS " +
+                "(SELECT 1 FROM clips WHERE clips.session=sessions.id)");
+    }
+
+    private boolean deleteAudioFiles(File file, boolean removeDirectory) {
+        try {
+            String path = file.getCanonicalPath();
+            List<File> roots = new ArrayList<>();
+            roots.add(context.getFilesDir());
+            File[] volumes = context.getExternalFilesDirs(Environment.DIRECTORY_MUSIC);
+            if (volumes != null) for (File volume : volumes) if (volume != null) roots.add(volume);
+            for (File root : roots) {
+                File recordings = new File(root, "SoundRecordings");
+                if (!path.startsWith(recordings.getCanonicalPath() + File.separator)) continue;
+                if (!root.canRead()) return false;
+                File dir = file.getParentFile();
+                if (dir != null && dir.exists() && !dir.canRead()) return false;
+                if (!removeFile(file) || !removeFile(WaveClip.partial(file))) return false;
+                String name = file.getName();
+                if (name.endsWith(".wav") || name.endsWith(".pcm")) {
+                    String other = name.endsWith(".wav") ? ".pcm" : ".wav";
+                    if (!removeFile(new File(dir, name.substring(0, name.length() - 4) + other))) return false;
+                }
+                if (removeDirectory && dir != null && recordings.equals(dir.getParentFile())) {
+                    String[] remaining = dir.list();
+                    if (remaining != null && remaining.length == 0) removeFile(dir);
+                }
+                return true;
+            }
+        } catch (IOException | SecurityException e) {
+            Log.w("TaskManager", "录音存储暂时不可用", e);
+        }
         return false;
     }
-    
-    /**
-     * 删除录音文件(包括PCM和WAV)
-     */
-    private void deleteRecordingFile(SnoreRecording recording) {
-        if (recording.getFilePath() != null) {
-            File file = new File(recording.getFilePath());
-            if (file.exists()) {
-                if (file.delete()) {
-                    Log.d(TAG, "Deleted file: " + file.getAbsolutePath());
-                } else {
-                    Log.w(TAG, "Failed to delete file: " + file.getAbsolutePath());
-                }
-            }
-            
-            // 尝试删除PCM文件(如果存储的是WAV)
-            if (recording.getFilePath().endsWith(".wav")) {
-                String pcmPath = recording.getFilePath().replace(".wav", ".pcm");
-                File pcmFile = new File(pcmPath);
-                if (pcmFile.exists()) {
-                    pcmFile.delete();
-                }
-            }
-        }
-    }
-    
-    /**
-     * 递归删除目录
-     */
-    private void deleteDirectory(File directory) {
-        if (directory.exists()) {
-            File[] files = directory.listFiles();
-            if (files != null) {
-                for (File file : files) {
-                    if (file.isDirectory()) {
-                        deleteDirectory(file);
-                    } else {
-                        file.delete();
-                    }
-                }
-            }
-            directory.delete();
-            Log.d(TAG, "Deleted directory: " + directory.getAbsolutePath());
-        }
-    }
+
+    private static boolean removeFile(File file) { return !file.exists() || file.delete(); }
 }

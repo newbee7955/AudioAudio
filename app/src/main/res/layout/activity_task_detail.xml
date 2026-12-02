@@ -18,7 +18,7 @@
         android:id="@+id/btn_generate_ai_report"
         android:layout_width="match_parent"
         android:layout_height="52dp"
-        android:layout_marginHorizontal="16dp"
+        android:layout_marginStart="16dp" android:layout_marginEnd="16dp"
         android:layout_marginTop="12dp"
         android:layout_marginBottom="8dp"
         android:text="🤖 生成 AI 睡眠健康报告"
@@ -28,6 +28,9 @@
         app:cornerRadius="26dp"
         android:background="@drawable/bg_glow_button"
         app:backgroundTint="@null" />
+
+    <TextView android:id="@+id/no_recordings" style="@style/MonitorBody" android:gravity="center"
+        android:padding="24dp" android:text="本次监测还没有已保存的片段" android:visibility="gone"/>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvRecordings"

@@ -22,6 +22,15 @@ public class VideoDetectionResult {
         this.multimodalEvents = new ArrayList<>();
     }
 
+    private String audioStatus = "尚无对应音频样本";
+    public String getAudioStatus() { return audioStatus; }
+    public void setAudioStatus(String status) { audioStatus = status; }
+    public void restoreCounts(int total, int detected, long time) {
+        totalFrames = total;
+        detectedFrames = detected;
+        detectionTime = time;
+    }
+
     public void addMultimodalFrameEvent(MultimodalFrameEvent event) {
         if (event != null) {
             this.multimodalEvents.add(event);

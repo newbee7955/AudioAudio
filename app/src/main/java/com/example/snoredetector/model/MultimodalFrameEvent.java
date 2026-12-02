@@ -15,11 +15,20 @@ public class MultimodalFrameEvent {
     private final long timestampMs;
     private final List<YoloV8Detector.Detection> visualDetections;
     private final YAMNetClassifier.SoundDetectionResult audioDetection;
+    private final String audioStatus;
+    public String getAudioStatus() { return audioStatus; }
+
     private String sleepPosture = "仰卧 (Supine)";
 
     public MultimodalFrameEvent(long timestampMs, 
                                 List<YoloV8Detector.Detection> visualDetections, 
                                 YAMNetClassifier.SoundDetectionResult audioDetection) {
+        this(timestampMs, visualDetections, audioDetection, audioDetection == null ? "此时无音频样本" : "已解析");
+    }
+
+    public MultimodalFrameEvent(long timestampMs, List<YoloV8Detector.Detection> visualDetections,
+                                YAMNetClassifier.SoundDetectionResult audioDetection, String audioStatus) {
+        this.audioStatus = audioStatus;
         this.timestampMs = timestampMs;
         this.visualDetections = visualDetections;
         this.audioDetection = audioDetection;

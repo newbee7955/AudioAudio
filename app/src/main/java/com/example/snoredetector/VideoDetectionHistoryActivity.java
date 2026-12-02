@@ -150,7 +150,7 @@ public class VideoDetectionHistoryActivity extends AppCompatActivity {
             holder.deleteButton.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    deleteHistoryItem(item, position);
+                    deleteHistoryItem(item);
                 }
             });
         }
@@ -178,7 +178,7 @@ public class VideoDetectionHistoryActivity extends AppCompatActivity {
         }
     }
 
-    private void deleteHistoryItem(HistoryItem item, int position) {
+    private void deleteHistoryItem(HistoryItem item) {
         new androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("删除确认")
             .setMessage("确定要删除这条检测记录吗？")
@@ -186,8 +186,11 @@ public class VideoDetectionHistoryActivity extends AppCompatActivity {
                 // 删除文件夹
                 File folder = new File(item.folderPath);
                 if (deleteRecursive(folder)) {
-                    historyItems.remove(position);
-                    adapter.notifyItemRemoved(position);
+                    int position = historyItems.indexOf(item);
+                    if (position >= 0) {
+                        historyItems.remove(position);
+                        adapter.notifyItemRemoved(position);
+                    }
                     
                     if (historyItems.isEmpty()) {
                         emptyView.setVisibility(View.VISIBLE);

@@ -1,50 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@color/bg_dark">
-
-    <!-- 顶栏应用标题与 Figma 状态标 -->
-    <RelativeLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="16dp"
-        android:paddingBottom="12dp">
-
-        <TextView
-            android:id="@+id/app_title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="SnoreDetector AI"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:textColor="@color/text_primary"
-            android:layout_alignParentStart="true"
-            android:layout_centerVertical="true" />
-
-    </RelativeLayout>
-
-    <!-- 现代 Tabs 导航 -->
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/tab_layout"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginBottom="8dp"
-        android:background="@color/bg_surface"
-        app:tabTextColor="@color/text_secondary"
-        app:tabSelectedTextColor="@color/neon_cyan"
-        app:tabIndicatorColor="@color/neon_cyan"
-        app:tabIndicatorHeight="3dp"
-        app:tabRippleColor="@color/card_border" />
-
-    <androidx.viewpager2.widget.ViewPager2
-        android:id="@+id/view_pager"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
-
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:background="@color/bg_dark" android:orientation="vertical">
+    <TextView android:id="@+id/app_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="12dp" android:paddingBottom="8dp"
+        android:text="@string/app_name" android:textColor="@color/text_primary" android:textSize="24sp" android:textStyle="bold" />
+    <com.google.android.material.tabs.TabLayout android:id="@+id/tab_layout" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:background="@color/bg_dark" app:tabTextColor="@color/text_secondary"
+        app:tabSelectedTextColor="@color/capture_action" app:tabIndicatorColor="@color/capture_action" />
+    <androidx.viewpager2.widget.ViewPager2 android:id="@+id/view_pager" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" />
 </LinearLayout>

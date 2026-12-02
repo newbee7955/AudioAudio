@@ -29,7 +29,8 @@ public class TaskDetailActivity extends AppCompatActivity {
     private RecyclerView rvRecordings;
     private RecordingAdapter adapter;
     private MediaPlayer mediaPlayer;
-    private int currentPlayingPosition = -1;
+    private int selectedClip = -1;
+    private boolean preparing, paused;
     private int taskId = -1;
 
     @Override
@@ -81,6 +82,7 @@ public class TaskDetailActivity extends AppCompatActivity {
                         .generateSleepHealthReport(task, recordings, new MultimodalAnalysisManager.AnalysisCallback() {
                             @Override
                             public void onSuccess(String resultMarkdown) {
+                                if (isFinishing() || isDestroyed()) return;
                                 new AlertDialog.Builder(TaskDetailActivity.this)
                                     .setTitle("🤖 AI 睡眠健康诊断报告")
                                     .setMessage(resultMarkdown)
@@ -96,7 +98,15 @@ public class TaskDetailActivity extends AppCompatActivity {
                 });
             }
 
-            mediaPlayer = new MediaPlayer();
+            updateEmptyState();
+            MonitoringSession.get(this).changes().observe(this, state -> {
+                if (adapter == null || state.taskId != taskId || state.clips == adapter.getItemCount()) return;
+                List<SnoreRecording> updated = taskManager.getRecordingsForTask(taskId);
+                adapter.recordings.clear();
+                adapter.recordings.addAll(updated);
+                adapter.notifyDataSetChanged();
+                updateEmptyState();
+            });
         } catch (Exception e) {
             Log.e(TAG, "Error in onCreate", e);
             Toast.makeText(this, "加载失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -104,39 +114,66 @@ public class TaskDetailActivity extends AppCompatActivity {
         }
     }
 
-    private void playAudio(final String path, final int position) {
+    private void updateEmptyState() {
+        findViewById(R.id.no_recordings).setVisibility(adapter == null || adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void togglePlayback(SnoreRecording clip) {
+        int id = clip.getRecordingId();
         try {
-            if (mediaPlayer.isPlaying()) {
-                mediaPlayer.stop();
-            }
-            mediaPlayer.reset();
-            mediaPlayer.setDataSource(path);
-            mediaPlayer.prepare();
-            mediaPlayer.start();
-            currentPlayingPosition = position;
-            adapter.notifyDataSetChanged();
-
-            mediaPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                @Override
-                public void onCompletion(MediaPlayer mp) {
-                    currentPlayingPosition = -1;
+            if (selectedClip == id && mediaPlayer != null) {
+                if (preparing) releasePlayback();
+                else if (paused) { mediaPlayer.start(); paused = false; }
+                else { mediaPlayer.pause(); paused = true; }
+            } else {
+                releasePlayback();
+                MediaPlayer player = new MediaPlayer();
+                mediaPlayer = player;
+                selectedClip = id;
+                preparing = true;
+                player.setOnPreparedListener(mp -> {
+                    if (mp != mediaPlayer) return;
+                    preparing = false;
+                    try { mp.start(); } catch (IllegalStateException error) { playbackFailed(); }
                     adapter.notifyDataSetChanged();
-                }
-            });
-
-        } catch (IOException e) {
-            Log.e(TAG, "Playback failed", e);
-            Toast.makeText(this, "播放失败", Toast.LENGTH_SHORT).show();
+                });
+                player.setOnCompletionListener(mp -> {
+                    if (mp == mediaPlayer) {
+                        releasePlayback();
+                        adapter.notifyDataSetChanged();
+                    }
+                });
+                player.setOnErrorListener((mp, what, extra) -> {
+                    if (mp == mediaPlayer) playbackFailed();
+                    return true;
+                });
+                player.setDataSource(clip.getFilePath());
+                player.prepareAsync();
+            }
+            adapter.notifyDataSetChanged();
+        } catch (IOException | RuntimeException error) {
+            Log.w(TAG, "Playback failed", error);
+            playbackFailed();
         }
     }
 
-    @Override
-    protected void onDestroy() {
+    private void playbackFailed() {
+        releasePlayback();
+        adapter.notifyDataSetChanged();
+        Toast.makeText(this, "无法播放这段录音，请检查文件是否可用", Toast.LENGTH_SHORT).show();
+    }
+
+    private void releasePlayback() {
+        MediaPlayer player = mediaPlayer;
+        mediaPlayer = null;
+        selectedClip = -1;
+        preparing = paused = false;
+        if (player != null) player.release();
+    }
+
+    @Override protected void onDestroy() {
+        releasePlayback();
         super.onDestroy();
-        if (mediaPlayer != null) {
-            mediaPlayer.release();
-            mediaPlayer = null;
-        }
     }
 
     private class RecordingAdapter extends RecyclerView.Adapter<RecordingAdapter.ViewHolder> {
@@ -157,35 +194,21 @@ public class TaskDetailActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, final int position) {
             final SnoreRecording recording = recordings.get(position);
-            holder.tvSoundLabel.setText("声音类型: " + recording.getSoundLabel());
+            holder.tvSoundLabel.setText(SoundLabels.display(recording.getSoundLabel()));
             holder.tvRecordingTime.setText("开始时间: " + (recording.getStartTime() != null ? sdf.format(recording.getStartTime()) : "未知"));
             holder.tvDuration.setText("时长: " + recording.getFormattedDuration());
             holder.tvVolume.setText(String.format(Locale.getDefault(), "峰值音量: %.1f RMS", recording.getPeakVolume()));
 
-            if (currentPlayingPosition == position) {
-                holder.btnPlay.setImageResource(android.R.drawable.ic_media_pause);
-            } else {
-                holder.btnPlay.setImageResource(android.R.drawable.ic_media_play);
-            }
+            boolean selected = selectedClip == recording.getRecordingId();
+            holder.btnPlay.setImageResource(selected && !paused ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
+            holder.btnPlay.setContentDescription(selected ? (preparing ? "取消加载" : paused ? "继续播放" : "暂停播放") : "播放录音");
+            holder.btnPlay.setOnClickListener(v -> togglePlayback(recording));
 
-            holder.btnPlay.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (currentPlayingPosition == position && mediaPlayer.isPlaying()) {
-                        mediaPlayer.pause();
-                        currentPlayingPosition = -1;
-                        notifyItemChanged(position);
-                    } else {
-                        playAudio(recording.getFilePath(), position);
-                    }
-                }
-            });
-            
             // 删除按钮
             holder.btnDelete.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    showDeleteRecordingDialog(recording, position);
+                    showDeleteRecordingDialog(recording);
                 }
             });
         }
@@ -215,14 +238,14 @@ public class TaskDetailActivity extends AppCompatActivity {
     /**
      * 显示删除录音确认对话框
      */
-    private void showDeleteRecordingDialog(final SnoreRecording recording, final int position) {
+    private void showDeleteRecordingDialog(final SnoreRecording recording) {
         new AlertDialog.Builder(this)
             .setTitle("删除录音")
             .setMessage("确定要删除这条录音吗？\n\n声音类型: " + recording.getSoundLabel() + "\n\n此操作不可恢复！")
             .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
-                    deleteRecording(recording, position);
+                    deleteRecording(recording);
                 }
             })
             .setNegativeButton("取消", null)
@@ -232,21 +255,16 @@ public class TaskDetailActivity extends AppCompatActivity {
     /**
      * 执行删除录音
      */
-    private void deleteRecording(SnoreRecording recording, int position) {
-        // 如果正在播放这条录音，先停止
-        if (currentPlayingPosition == position && mediaPlayer.isPlaying()) {
-            mediaPlayer.stop();
-            currentPlayingPosition = -1;
-        }
-        
-        boolean success = taskManager.deleteRecording(taskId, recording.getRecordingId());
-        if (success) {
-            adapter.recordings.remove(position);
-            adapter.notifyItemRemoved(position);
-            adapter.notifyItemRangeChanged(position, adapter.recordings.size());
+    private void deleteRecording(SnoreRecording recording) {
+        if (selectedClip == recording.getRecordingId()) releasePlayback();
+        if (taskManager.deleteRecording(taskId, recording.getRecordingId())) {
+            adapter.recordings.clear();
+            adapter.recordings.addAll(taskManager.getRecordingsForTask(taskId));
+            updateEmptyState();
             Toast.makeText(this, "录音已删除", Toast.LENGTH_SHORT).show();
         } else {
             Toast.makeText(this, "删除失败", Toast.LENGTH_SHORT).show();
         }
+        adapter.notifyDataSetChanged();
     }
 }

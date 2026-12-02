@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:background="@color/bg_dark" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
+        <Button android:id="@+id/back_button" style="@style/MonitorSecondary" android:layout_width="wrap_content" android:text="返回"/>
+        <TextView style="@style/MonitorBody" android:layout_marginTop="12dp" android:textStyle="bold" android:textSize="26sp" android:text="监测设置"/>
+        <TextView android:id="@+id/threshold_value_text" style="@style/MonitorBody" android:layout_marginTop="24dp" android:textSize="19sp"/>
+        <SeekBar android:id="@+id/threshold_seekbar" android:layout_width="match_parent" android:layout_height="48dp"
+            android:contentDescription="识别置信度阈值" android:max="45" android:progressTint="@color/capture_action" android:thumbTint="@color/capture_action"/>
+        <TextView style="@style/MonitorBody" android:text="范围 45%–90%。数值越低越容易触发，下次开始监测时生效。"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/sound_categories" style="@style/MonitorSecondary" android:layout_marginTop="14dp" android:text="选择要保存的声音类别"/>
+        <TextView style="@style/MonitorBody" android:layout_marginTop="24dp" android:text="后台运行" android:textSize="20sp" android:textStyle="bold"/>
+        <TextView style="@style/MonitorBody" android:layout_marginTop="6dp" android:text="从首页开始后即可息屏。如果手机反复中断监测，可以调整电池设置。"/>
+        <CheckBox android:id="@+id/reboot_reminder" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:textColor="@color/text_primary" android:text="重启中断监测时通知我"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/battery_settings" style="@style/MonitorSecondary" android:text="电池优化设置"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/notification_settings" style="@style/MonitorSecondary" android:text="监测通知设置"/>
+    </LinearLayout>
+</ScrollView>

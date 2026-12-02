@@ -1,12 +1,10 @@
 package com.example.snoredetector;
 
-import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
-import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,531 +17,229 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.VideoView;
-import android.view.ViewGroup;
-
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
-
-import com.example.snoredetector.model.VideoDetectionResult;
 import com.google.android.material.button.MaterialButton;
-
-import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class VideoDetectionFragment extends Fragment {
-
-    private static final int REQUEST_VIDEO_PICK = 101;
-    
-    private MaterialButton selectVideoButton;
-    private MaterialButton startDetectionButton;
-    private MaterialButton viewHistoryButton;
-    private TextView statusText;
-    private ProgressBar detectionProgress;
-    private View videoPreviewContainer;
-    private View videoContainer;
-    private VideoView videoPreview;
-    private View emptyPreviewHint;
-    private ImageView playPauseButton;
-    private DetectionOverlayView detectionOverlay;
-    
-    private Uri selectedVideoUri;
-    private ActivityResultLauncher<Intent> videoPickerLauncher;
-    private VideoProcessor videoProcessor;
-    private YoloV8Detector realtimeDetector; // 实时检测器
-    private MediaMetadataRetriever frameRetriever; // 提取视频帧
-    private Handler detectionHandler;
-    private Runnable detectionRunnable;
-    private final java.util.concurrent.ExecutorService detectionExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(); // 线程池优化
-    private boolean isProcessing = false;
-    private boolean isVideoPlaying = false;
-    private boolean isRealtimeDetectionEnabled = false; // 实时检测开关
-    private volatile boolean isDetectionRunning = false; // 标记是否有检测任务正在执行
-    private static final long DETECTION_INTERVAL_MS = 200; // 每200ms检测一次，减少延迟
-
-    @Nullable
-    @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        View view = inflater.inflate(R.layout.fragment_video_detection, container, false);
-        
-        initViews(view);
-        setupVideoPickerLauncher();
-        checkPermissions();
-        
-        return view;
-    }
-
-    private void initViews(View view) {
-        selectVideoButton = view.findViewById(R.id.select_video_button);
-        startDetectionButton = view.findViewById(R.id.start_detection_button);
-        viewHistoryButton = view.findViewById(R.id.view_history_button);
-        statusText = view.findViewById(R.id.status_text);
-        videoPreviewContainer = view.findViewById(R.id.video_preview_container);
-        videoContainer = view.findViewById(R.id.video_container);
-        detectionProgress = view.findViewById(R.id.detection_progress);
-        videoPreview = view.findViewById(R.id.video_preview);
-        emptyPreviewHint = view.findViewById(R.id.empty_preview_hint);
-        playPauseButton = view.findViewById(R.id.play_pause_button);
-        detectionOverlay = view.findViewById(R.id.detection_overlay);
-        
-        startDetectionButton.setEnabled(false);
-        
-        // 初始化实时检测相关组件
-        detectionHandler = new Handler(Looper.getMainLooper());
-        frameRetriever = new MediaMetadataRetriever();
-        
-        android.util.Log.e("VideoDetection", "Initializing realtime detector...");
-        
-        // 初始化YOLO检测器
-        try {
-            realtimeDetector = new YoloV8Detector(requireContext());
-            android.util.Log.e("VideoDetection", "Realtime detector initialized successfully");
-        } catch (IOException e) {
-            android.util.Log.e("VideoDetection", "Failed to initialize detector", e);
-            Toast.makeText(requireContext(), "初始化检测模型失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
-        
-        selectVideoButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                selectVideo();
-            }
-        });
-        
-        startDetectionButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startDetection();
-            }
-        });
-        
-        viewHistoryButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                viewDetectionHistory();
-            }
-        });
-        
-        // 视频播放/暂停控制
-        playPauseButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleVideoPlayback();
-            }
-        });
-        
-        // 视频点击控制
-        videoPreview.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleVideoPlayback();
-            }
-        });
-    }
-
-    private void setupVideoPickerLauncher() {
-        videoPickerLauncher = registerForActivityResult(
-            new ActivityResultContracts.StartActivityForResult(),
-            result -> {
-                if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-                    selectedVideoUri = result.getData().getData();
-                    if (selectedVideoUri != null) {
-                        onVideoSelected(selectedVideoUri);
-                    }
-                }
-            }
-        );
-    }
-
-    private void checkPermissions() {
-        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.READ_EXTERNAL_STORAGE) 
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            }, 100);
-        }
-    }
-
-    private void selectVideo() {
-        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-        intent.setType("video/*");
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        videoPickerLauncher.launch(Intent.createChooser(intent, "选择视频文件"));
-    }
-
-    private void onVideoSelected(Uri videoUri) {
-        statusText.setText("视频已选择: " + videoUri.getLastPathSegment());
-        startDetectionButton.setEnabled(true);
-        
-        // 显示视频预览
-        showVideoPreview(videoUri);
-        
-        Toast.makeText(requireContext(), "视频已选择，点击开始检测", Toast.LENGTH_SHORT).show();
-    }
-    
-    private void showVideoPreview(Uri videoUri) {
-        try {
-            // 清除之前的检测框
-            if (detectionOverlay != null) {
-                detectionOverlay.clearDetections();
-            }
-            
-            // 隐藏空状态提示，显示视频
-            emptyPreviewHint.setVisibility(View.GONE);
-            videoPreview.setVisibility(View.VISIBLE);
-            playPauseButton.setVisibility(View.VISIBLE);
-            detectionOverlay.setVisibility(View.VISIBLE); // 显示检测层
-            
-            // 设置视频源
-            videoPreview.setVideoURI(videoUri);
-            
-            // 设置完成监听
-            videoPreview.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-                @Override
-                public void onPrepared(MediaPlayer mp) {
-                    // 获取视频尺寸
-                    int videoWidth = mp.getVideoWidth();
-                    int videoHeight = mp.getVideoHeight();
-                    
-                    android.util.Log.e("VideoDetection", "Video size: " + videoWidth + "x" + videoHeight);
-                    
-                    // 计算合适的容器高度
-                    int containerWidth = videoContainer.getWidth();
-                    float videoAspectRatio = (float) videoWidth / videoHeight;
-                    int containerHeight = (int) (containerWidth / videoAspectRatio);
-                    
-                    // 限制最大高度为800dp，最小高度为240dp
-                    float density = getResources().getDisplayMetrics().density;
-                    int maxHeight = (int) (800 * density);
-                    int minHeight = (int) (240 * density);
-                    containerHeight = Math.max(minHeight, Math.min(maxHeight, containerHeight));
-                    
-                    android.util.Log.e("VideoDetection", "Container height: " + containerHeight);
-                    
-                    // 设置容器高度
-                    ViewGroup.LayoutParams params = videoContainer.getLayoutParams();
-                    params.height = containerHeight;
-                    videoContainer.setLayoutParams(params);
-                    
-                    // 设置DetectionOverlay的视频尺寸，用于坐标缩放
-                    if (detectionOverlay != null) {
-                        detectionOverlay.setVideoSize(videoWidth, videoHeight);
-                    }
-                    
-                    mp.setLooping(true); // 循环播放
-                    videoPreview.start();
-                    isVideoPlaying = true;
-                    playPauseButton.setImageResource(android.R.drawable.ic_media_pause);
-                    
-                    // 清除之前的检测框
-                    if (detectionOverlay != null) {
-                        detectionOverlay.clearDetections();
-                    }
-                    
-                    // 启动实时检测
-                    startRealtimeDetection(videoUri);
+    private MediaJobControls controls;
+    private boolean prepared, wantsPlayback = true;
+    private int position, generation;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ActivityResultLauncher<Intent> picker = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                Intent selected = result.getData();
+                if (result.getResultCode() == Activity.RESULT_OK && selected != null && selected.getData() != null && controls != null) {
+                    wantsPlayback = true;
+                    position = 0;
+                    controls.select(selected.getData());
                 }
             });
-            
-            // 错误处理
-            videoPreview.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-                @Override
-                public boolean onError(MediaPlayer mp, int what, int extra) {
-                    Toast.makeText(requireContext(), "视频加载失败", Toast.LENGTH_SHORT).show();
-                    return true;
-                }
-            });
-            
-        } catch (Exception e) {
-            Toast.makeText(requireContext(), "无法播放视频: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
+    private Uri previewUri;
+    private VideoView video;
+    private DetectionOverlayView overlay;
+    private ImageView play;
+    private View root;
+    private PreviewSession session;
+
+    @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
+        return inflater.inflate(R.layout.fragment_video_detection,container,false);
     }
-    
-    private void toggleVideoPlayback() {
-        if (videoPreview.getVisibility() != View.VISIBLE) {
-            return;
+
+    @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
+        super.onViewCreated(view,state);
+        root = view;
+        video = view.findViewById(R.id.video_preview);
+        overlay = view.findViewById(R.id.detection_overlay);
+        play = view.findViewById(R.id.play_pause_button);
+        if (state != null) {
+            position = state.getInt("preview_position",0);
+            wantsPlayback = state.getBoolean("preview_play",true);
         }
-        
-        if (isVideoPlaying) {
-            videoPreview.pause();
-            isVideoPlaying = false;
-            playPauseButton.setImageResource(android.R.drawable.ic_media_play);
-            // 暂停实时检测
-            isRealtimeDetectionEnabled = false;
-            // 清除检测框，避免暂停时保留旧框
-            if (detectionOverlay != null) {
-                detectionOverlay.clearDetections();
+        controls = new MediaJobControls(requireContext(),getViewLifecycleOwner(),"video",this::render);
+        view.findViewById(R.id.select_video_button).setOnClickListener(v -> {
+            try { picker.launch(MediaJobs.picker(true)); }
+            catch (android.content.ActivityNotFoundException error) { Toast.makeText(requireContext(),"未找到系统文件选择器",Toast.LENGTH_SHORT).show(); }
+        });
+        view.findViewById(R.id.start_detection_button).setOnClickListener(v -> controls.act());
+        view.findViewById(R.id.view_history_button).setOnClickListener(v -> controls.history());
+        play.setOnClickListener(v -> toggle());
+        video.setOnClickListener(v -> toggle());
+        controls.restore(state);
+        getParentFragmentManager().setFragmentResultListener(MediaJobs.VIDEO_JOB_REQUEST,getViewLifecycleOwner(),
+                (key,args) -> controls.open(args.getString(MediaJobs.EXTRA_JOB_ID)));
+    }
+
+    private void render() {
+        MediaJobs.Job job = controls.job;
+        boolean active = job != null && job.active();
+        root.findViewById(R.id.select_video_button).setEnabled(!active);
+        MaterialButton action = root.findViewById(R.id.start_detection_button);
+        action.setEnabled(controls.uri != null);
+        action.setText(controls.actionLabel());
+        ProgressBar bar = root.findViewById(R.id.detection_progress);
+        bar.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (job != null) bar.setProgress(job.progress);
+        TextView status = root.findViewById(R.id.status_text);
+        if (job != null) status.setText(job.name + " · " + job.detail + (active ? " " + job.progress + "%" : ""));
+        else status.setText(controls.uri == null ? "等待选择视频文件" : "已选择 " + controls.name);
+        if (controls.uri == null ? previewUri != null : !controls.uri.equals(previewUri)) showPreview(controls.uri);
+    }
+
+    private void showPreview(Uri uri) {
+        stopOverlay();
+        final int token = ++generation;
+        prepared = false;
+        video.stopPlayback();
+        previewUri = uri;
+        int visible = uri == null ? View.GONE : View.VISIBLE;
+        root.findViewById(R.id.empty_preview_hint).setVisibility(uri == null ? View.VISIBLE : View.GONE);
+        video.setVisibility(visible);
+        overlay.setVisibility(visible);
+        play.setVisibility(visible);
+        if (uri == null) return;
+        video.setOnPreparedListener(mp -> {
+            if (video == null || generation != token) return;
+            prepared = true;
+            int w = mp.getVideoWidth(), h = mp.getVideoHeight();
+            if (w > 0 && h > 0) {
+                View container = root.findViewById(R.id.video_container);
+                float density = getResources().getDisplayMetrics().density;
+                ViewGroup.LayoutParams params = container.getLayoutParams();
+                params.height = (int)Math.max(240 * density,Math.min(800 * density,container.getWidth() * (h / (float)w)));
+                container.setLayoutParams(params);
+                overlay.setVideoSize(w,h);
+            }
+            mp.setLooping(true);
+            video.seekTo(position);
+            updatePlayback();
+        });
+        video.setOnErrorListener((mp,what,extra) -> {
+            if (video != null && generation == token) {
+                prepared = false;
+                stopOverlay();
+                Toast.makeText(requireContext(),"无法预览这段视频",Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
+        video.setVideoURI(uri);
+    }
+
+    private void toggle() { if (prepared) { wantsPlayback = !wantsPlayback; updatePlayback(); } }
+
+    private void updatePlayback() {
+        if (!prepared || video == null) return;
+        if (isResumed() && wantsPlayback) {
+            video.start();
+            play.setImageResource(android.R.drawable.ic_media_pause);
+            if (session == null) {
+                session = new PreviewSession(requireContext().getApplicationContext(),previewUri);
+                main.post(tick);
             }
         } else {
-            videoPreview.start();
-            isVideoPlaying = true;
-            playPauseButton.setImageResource(android.R.drawable.ic_media_pause);
-            // 恢复实时检测
-            isRealtimeDetectionEnabled = true;
-            if (detectionRunnable != null) {
-                detectionHandler.postDelayed(detectionRunnable, DETECTION_INTERVAL_MS);
-            }
+            video.pause();
+            play.setImageResource(android.R.drawable.ic_media_play);
+            stopOverlay();
         }
     }
 
-    private void startDetection() {
-        if (selectedVideoUri == null) {
-            Toast.makeText(requireContext(), "请先选择视频", Toast.LENGTH_SHORT).show();
-            return;
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            PreviewSession current = session;
+            if (video == null || current == null) return;
+            int timeMs = video.getCurrentPosition(); // VideoView belongs to the main thread.
+            current.request(timeMs, detections -> {
+                if (session == current && overlay != null) overlay.updateDetections(detections);
+            });
+            main.postDelayed(this,200);
         }
-        
-        if (isProcessing) {
-            Toast.makeText(requireContext(), "正在处理中，请稍候", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        
-        // 初始化视频处理器
-        try {
-            if (videoProcessor == null) {
-                videoProcessor = new VideoProcessor(requireContext());
-            }
-            
-            isProcessing = true;
-            statusText.setText("正在处理视频...");
-            startDetectionButton.setEnabled(false);
-            selectVideoButton.setEnabled(false);
-            detectionProgress.setVisibility(View.VISIBLE);
-            detectionProgress.setProgress(0);
-            
-            videoProcessor.processVideo(selectedVideoUri, new VideoProcessor.ProgressCallback() {
-                @Override
-                public void onProgress(int current, int total, String status) {
-                    if (getActivity() != null) {
-                        getActivity().runOnUiThread(() -> {
-                            detectionProgress.setProgress(current);
-                            statusText.setText(status);
-                        });
-                    }
-                }
+    };
 
-                @Override
-                public void onComplete(VideoDetectionResult result) {
-                    if (getActivity() != null) {
-                        getActivity().runOnUiThread(() -> {
-                            isProcessing = false;
-                            detectionProgress.setVisibility(View.GONE);
-                            selectVideoButton.setEnabled(true);
-                            
-                            String summary = String.format(Locale.getDefault(),
-                                "检测完成！共处理 %d 帧，检测到 %d 种物体",
-                                result.getTotalFrames(),
-                                result.getDetectedObjects().size());
-                            
-                            statusText.setText(summary);
-                            Toast.makeText(requireContext(), summary, Toast.LENGTH_LONG).show();
-                            
-                            // 显示检测结果详情
-                            showDetectionResults(result);
-                        });
-                    }
-                }
+    private void stopOverlay() {
+        main.removeCallbacks(tick);
+        if (session != null) { session.close(); session = null; }
+        if (overlay != null) overlay.clearDetections();
+    }
 
-                @Override
-                public void onError(String error) {
-                    if (getActivity() != null) {
-                        getActivity().runOnUiThread(() -> {
-                            isProcessing = false;
-                            detectionProgress.setVisibility(View.GONE);
-                            selectVideoButton.setEnabled(true);
-                            startDetectionButton.setEnabled(true);
-                            
-                            statusText.setText("检测失败: " + error);
-                            Toast.makeText(requireContext(), error, Toast.LENGTH_LONG).show();
-                        });
+    @Override public void onResume() { super.onResume(); if (controls != null) { controls.refresh(); updatePlayback(); } }
+    @Override public void onPause() {
+        if (video != null && prepared) { position = video.getCurrentPosition(); video.pause(); }
+        stopOverlay();
+        super.onPause();
+    }
+    @Override public void onSaveInstanceState(@NonNull Bundle out) {
+        super.onSaveInstanceState(out);
+        if (controls != null) controls.save(out);
+        out.putInt("preview_position",video != null && prepared ? video.getCurrentPosition() : position);
+        out.putBoolean("preview_play",wantsPlayback);
+    }
+    @Override public void onDestroyView() {
+        ++generation;
+        stopOverlay();
+        controls.close();
+        controls = null;
+        video.setOnPreparedListener(null);
+        video.setOnErrorListener(null);
+        video.stopPlayback();
+        prepared = false;
+        previewUri = null;
+        root = null; video = null; play = null; overlay = null;
+        super.onDestroyView();
+    }
+
+    /** Both initialization and release are queued on the same executor as the native inference. */
+    private static final class PreviewSession {
+        interface Sink { void display(List<YoloV8Detector.Detection> detections); }
+        private final ExecutorService thread = Executors.newSingleThreadExecutor();
+        private final Handler main = new Handler(Looper.getMainLooper());
+        private final Context ctx;
+        private final Uri uri;
+        private MediaMetadataRetriever retriever;
+        private YoloV8Detector detector;
+        private volatile boolean closed;
+        private boolean busy, failed;
+
+        PreviewSession(Context ctx, Uri uri) { this.ctx = ctx; this.uri = uri; }
+        void request(long ms, Sink sink) {
+            if (closed || busy || failed) return;
+            busy = true;
+            thread.execute(() -> {
+                Bitmap frame = null;
+                try {
+                    if (closed) return;
+                    if (retriever == null) {
+                        retriever = new MediaMetadataRetriever();
+                        retriever.setDataSource(ctx,uri);
+                        detector = new YoloV8Detector(ctx);
                     }
+                    frame = retriever.getFrameAtTime(ms*1000,MediaMetadataRetriever.OPTION_CLOSEST);
+                    List<YoloV8Detector.Detection> result = frame == null ? Collections.emptyList() : detector.detect(frame);
+                    main.post(() -> { if (!closed) sink.display(result); });
+                } catch (Exception e) {
+                    android.util.Log.w("VideoPreview","无法检测预览画面",e);
+                    main.post(() -> failed = true);
+                } finally {
+                    if (frame != null) frame.recycle();
+                    main.post(() -> busy = false);
                 }
             });
-            
-        } catch (IOException e) {
-            isProcessing = false;
-            Toast.makeText(requireContext(), "初始化检测模型失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            selectVideoButton.setEnabled(true);
-            startDetectionButton.setEnabled(true);
         }
-    }
-    
-    private void showDetectionResults(VideoDetectionResult result) {
-        // 显示结果对话框
-        DetectionResultDialog dialog = new DetectionResultDialog(requireContext(), result);
-        dialog.show();
-    }
-
-    private void viewDetectionHistory() {
-        Intent intent = new Intent(requireContext(), VideoDetectionHistoryActivity.class);
-        startActivity(intent);
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == 100) {
-            boolean allGranted = true;
-            for (int result : grantResults) {
-                if (result != PackageManager.PERMISSION_GRANTED) {
-                    allGranted = false;
-                    break;
+        void close() {
+            closed = true;
+            thread.execute(() -> {
+                if (detector != null) detector.close();
+                if (retriever != null) {
+                    try { retriever.release(); } catch (Exception ignored) {}
                 }
-            }
-            if (!allGranted) {
-                Toast.makeText(requireContext(), "需要存储权限才能选择视频", Toast.LENGTH_LONG).show();
-            }
-        }
-    }
-    
-    /**
-     * 启动实时检测
-     */
-    private void startRealtimeDetection(Uri videoUri) {
-        android.util.Log.e("VideoDetection", "========== startRealtimeDetection called ==========");
-        android.util.Log.e("VideoDetection", "realtimeDetector is null? " + (realtimeDetector == null));
-        
-        if (realtimeDetector == null) {
-            android.util.Log.e("VideoDetection", "realtimeDetector is null, cannot start detection!");
-            return;
-        }
-        
-        isRealtimeDetectionEnabled = true;
-        android.util.Log.e("VideoDetection", "isRealtimeDetectionEnabled set to true");
-        
-        try {
-            frameRetriever.setDataSource(requireContext(), videoUri);
-            android.util.Log.e("VideoDetection", "frameRetriever.setDataSource success");
-        } catch (Exception e) {
-            android.util.Log.e("VideoDetection", "frameRetriever.setDataSource failed", e);
-            Toast.makeText(requireContext(), "无法读取视频: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-            return;
-        }
-        
-        // 创建周期性检测任务
-        android.util.Log.e("VideoDetection", "Creating detection runnable...");
-        
-        detectionRunnable = new Runnable() {
-            @Override
-            public void run() {
-                if (!isRealtimeDetectionEnabled || !isVideoPlaying) {
-                    return;
-                }
-                
-                // 如果上一次检测还在运行，跳过本次检测
-                if (isDetectionRunning) {
-                    android.util.Log.e("VideoDetection", "Previous detection still running, skipping this frame");
-                    // 继续调度下一次检测
-                    if (isRealtimeDetectionEnabled) {
-                        detectionHandler.postDelayed(this, DETECTION_INTERVAL_MS);
-                    }
-                    return;
-                }
-                
-                // 标记检测任务开始
-                isDetectionRunning = true;
-                
-                // 使用单线程池代替 new Thread，避免高频线程创建销毁的 CPU 与内存抖动开销
-                detectionExecutor.execute(() -> {
-                    try {
-                        android.util.Log.e("VideoDetection", "========== Starting realtime detection ==========");
-                        
-                        // 获取当前播放位置
-                        long currentPositionMs = videoPreview.getCurrentPosition();
-                        long currentPositionUs = currentPositionMs * 1000;
-                        
-                        android.util.Log.e("VideoDetection", "Current position: " + currentPositionMs + "ms");
-                        
-                        // 提取当前帧
-                        Bitmap frame = frameRetriever.getFrameAtTime(
-                            currentPositionUs, 
-                            MediaMetadataRetriever.OPTION_CLOSEST
-                        );
-                        
-                        if (frame != null) {
-                            android.util.Log.e("VideoDetection", "Frame extracted: " + frame.getWidth() + "x" + frame.getHeight());
-                            
-                            // 运行YOLO检测
-                            List<YoloV8Detector.Detection> detections = realtimeDetector.detect(frame);
-                            
-                            // 在主线程更新UI
-                            if (getActivity() != null) {
-                                getActivity().runOnUiThread(() -> {
-                                    detectionOverlay.updateDetections(detections);
-                                });
-                            }
-                            
-                            frame.recycle();
-                        } else {
-                            if (getActivity() != null) {
-                                getActivity().runOnUiThread(() -> {
-                                    detectionOverlay.clearDetections();
-                                });
-                            }
-                        }
-                    } catch (Exception e) {
-                        android.util.Log.e("VideoDetection", "Realtime detection error", e);
-                    } finally {
-                        // 标记检测任务结束
-                        isDetectionRunning = false;
-                    }
-                });
-                
-                // 继续下一次检测
-                if (isRealtimeDetectionEnabled) {
-                    detectionHandler.postDelayed(this, DETECTION_INTERVAL_MS);
-                }
-            }
-        };
-        
-        // 开始第一次检测
-        android.util.Log.e("VideoDetection", "Posting first detection task with delay " + DETECTION_INTERVAL_MS + "ms");
-        detectionHandler.postDelayed(detectionRunnable, DETECTION_INTERVAL_MS);
-        android.util.Log.e("VideoDetection", "startRealtimeDetection completed");
-    }
-    
-    /**
-     * 停止实时检测
-     */
-    private void stopRealtimeDetection() {
-        isRealtimeDetectionEnabled = false;
-        if (detectionRunnable != null) {
-            detectionHandler.removeCallbacks(detectionRunnable);
-        }
-        if (detectionOverlay != null) {
-            detectionOverlay.clearDetections();
-        }
-    }
-    
-    @Override
-    public void onDestroyView() {
-        super.onDestroyView();
-        
-        // 停止实时检测与释放线程池
-        stopRealtimeDetection();
-        if (detectionExecutor != null && !detectionExecutor.isShutdown()) {
-            detectionExecutor.shutdown();
-        }
-        
-        // 释放资源
-        if (frameRetriever != null) {
-            try {
-                frameRetriever.release();
-            } catch (Exception e) {
-                android.util.Log.e("VideoDetectionFragment", "Error releasing retriever", e);
-            }
-        }
-        
-        // YoloV8Detector不需要释放，置空null即可
-        realtimeDetector = null;
-        
-        if (videoProcessor != null) {
-            videoProcessor.release();
-            videoProcessor = null;
+            });
+            thread.shutdown();
         }
     }
 }

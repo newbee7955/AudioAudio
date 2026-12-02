@@ -11,8 +11,8 @@ android {
         applicationId "com.example.snoredetector"
         minSdkVersion 21
         targetSdkVersion 34
-        versionCode 8
-        versionName "8.0"
+        versionCode 9
+        versionName "9.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -39,6 +39,7 @@ dependencies {
     // Fragment and ViewPager2 for Tab layout
     implementation 'androidx.viewpager2:viewpager2:1.0.0'
     implementation 'androidx.fragment:fragment:1.6.2'
+    implementation 'androidx.work:work-runtime:2.9.0'
     
     // Video processing
     implementation 'androidx.media3:media3-exoplayer:1.2.0'

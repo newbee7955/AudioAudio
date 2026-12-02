@@ -79,16 +79,7 @@ public class ImportedAudioHistoryActivity extends AppCompatActivity {
      * 打开识别结果
      */
     private void openAnalysisResult(ImportedAudioAnalysis analysis) {
-        Intent intent = new Intent(this, AudioAnalysisActivity.class);
-        intent.putExtra("audio_path", analysis.getAudioFilePath());
-        intent.putExtra("audio_name", analysis.getAudioFileName());
-        intent.putExtra("duration_ms", analysis.getDurationMs());
-        intent.putExtra("total_events", analysis.getTotalEvents());
-        
-        // 通过静态变量传递完整数据
-        AudioAnalysisActivity.currentAnalysis = analysis;
-        
-        startActivity(intent);
+        AudioAnalysisActivity.open(this, analysis.getDatabaseId());
     }
     
     /**
@@ -109,32 +100,13 @@ public class ImportedAudioHistoryActivity extends AppCompatActivity {
      * 删除记录
      */
     private void deleteRecord(ImportedAudioAnalysis analysis, int position) {
-        // 从数据库删除（注意：这里需要给ImportedAudioAnalysis添加ID字段）
-        // 暂时通过文件路径匹配删除
-        List<ImportedAudioAnalysis> allRecords = dbHelper.getAllAnalysis();
-        for (int i = 0; i < allRecords.size(); i++) {
-            ImportedAudioAnalysis record = allRecords.get(i);
-            if (record.getAudioFileName().equals(analysis.getAudioFileName()) &&
-                record.getDurationMs() == analysis.getDurationMs()) {
-                // 找到匹配的记录，删除（需要重新实现以使用真实的数据库ID）
-                Log.e(TAG, "Delete record: " + record.getAudioFileName());
-                Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show();
-                
-                // 刷新列表
-                if (adapter != null) {
-                    adapter.removeItem(position);
-                    
-                    // 如果列表为空，显示空视图
-                    if (adapter.getItemCount() == 0) {
-                        recyclerView.setVisibility(View.GONE);
-                        emptyView.setVisibility(View.VISIBLE);
-                    }
-                }
-                break;
-            }
+        if (dbHelper.deleteAnalysis(analysis.getDatabaseId())) {
+            Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show();
+            loadHistory();
         }
+
     }
-    
+
     @Override
     protected void onResume() {
         super.onResume();

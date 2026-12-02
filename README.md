@@ -1,75 +1,25 @@
-# 打呼噜监测器 (Snore Detector)
+# 打呼噜监测器（Snore Detector）
 
-这是一个Android应用程序，用于实时监测声音并检测打呼噜。当检测到打呼噜时，它会记录这段录音并记录时间，每次开始算一个任务，每个任务下有所有的录音记录。
+Android 声音监测与音视频分析工具，支持 Android 5.0 及以上系统。现场监测使用随应用提供的 YAMNet 模型检测鼾声和其他已选声音，每次启动形成一个任务。视频分析使用 YOLO 与视频自身的音轨，模型随 APK 一同安装。
 
-## 功能特性
+## 现场监测与后台运行
 
-- 实时音频监测和打呼噜检测
-- 自动录音功能（检测到打呼噜时）
-- 任务管理系统（每次监测为一个任务）
-- 录音记录管理（每个任务下的录音）
-- 息屏后持续录音支持
-- 通知栏状态显示
-- 前台服务确保稳定运行
+1. 在「现场监测」点击「开始监测」，按系统提示授予麦克风权限。首次允许后会接着启动。
+2. 首页显示监听状态、监测时长、输入电平和已保存片段数。启动后可以返回桌面、锁屏或划掉最近任务。开启通知后，通知栏也会显示同一场监测的状态。
+3. 检测到所选声音时，应用连同最多 1.5 秒的前置音频一起保存。首页和常驻通知均可「结束并保存」，完成后到「历史记录」查看并播放片段。
+4. 「监测设置」可选声音类别和识别置信度。类别保存后即生效，45%–90% 的置信度在下次开始监测时生效。Android 13 及以上的通知权限可选，电池设置供会中断后台应用的设备使用。
 
-## 技术实现
+系统停止应用、麦克风被占用或手机重启可能中断监测。再次打开可见上次已保存的片段与最后采样时间，点击「重新开始监测」开启新任务。在设置中开启重启提醒后，系统允许显示通知时会提示你返回首页。Android 7.0 及以上会记录启动次数，若系统中断了开机广播，重新打开应用也会补发这次提醒。
 
-### 打呼噜检测算法
-- 使用YAMNet模型进行专业音频分类
-- 基于机器学习的音频事件检测
-- 实时音频流处理
-- 多类别声音识别（包括打呼噜、呼吸声等）
+## 文件分析与历史
 
-### 核心组件
-- **MainActivity**: 主界面，控制录音开始/停止
-- **AudioRecordingService**: 后台录音服务，实现核心录音和检测逻辑
-- **SnoreDetector**: 打呼噜检测算法实现
-- **TaskManager**: 任务和录音记录管理
-- **NotificationHelper**: 通知管理
-- **PowerManagerHelper**: 电源管理，确保息屏后继续运行
+- 「分析音频文件」和「视频分析」通过系统文件选择器读取文件。任务在后台解码并保存进度，离开页面后仍可继续，回到原页面可查看进度、取消或重试。
+- 音频结果保留时间段和声音类别。视频按画面对应的真实音频时间窗识别，并显示静音或无音轨状态。
+- 「历史记录」提供现场监测、导入音频和视频三个分类。升级时自动迁移 v8 的监测和导入记录，已保存的录音沿用原文件路径。
 
-### 权限需求
-- RECORD_AUDIO: 录制音频
-- WRITE_EXTERNAL_STORAGE: 保存录音文件
-- READ_EXTERNAL_STORAGE: 读取录音文件
-- FOREGROUND_SERVICE: 前台服务运行
-- FOREGROUND_SERVICE_MICROPHONE: Android 14+麦克风前台服务权限
-- READ_MEDIA_AUDIO: Android 13+媒体音频权限
-- RECEIVE_BOOT_COMPLETED: 开机启动服务
-- REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: 请求忽略电池优化
-- WAKE_LOCK: 保持CPU运行
-- SYSTEM_ALERT_WINDOW: 悬浮窗权限（可选）
+## 实现与构建
 
-## 项目结构
-
-```
-app/
-├── src/main/
-│   ├── java/com/example/snoredetector/
-│   │   ├── MainActivity.java           # 主活动
-│   │   ├── AudioRecordingService.java  # 音频录制服务
-│   │   ├── SnoreDetector.java          # 打呼噜检测算法
-│   │   ├── TaskManager.java            # 任务管理器
-│   │   ├── NotificationHelper.java     # 通知辅助类
-│   │   ├── PowerManagerHelper.java     # 电源管理辅助类
-│   │   ├── BatteryOptimizationHelper.java # 电池优化辅助类
-│   │   └── BootReceiver.java           # 开机启动接收器
-│   ├── res/                           # 资源文件
-│   └── AndroidManifest.xml            # 应用配置
-```
-
-## 使用方法
-
-1. 安装APK到Android设备
-2. 授予所有必要权限（特别是麦克风和存储权限）
-3. 点击"开始监测"按钮启动服务
-4. 应用将在后台持续监测打呼噜
-5. 检测到打呼噜时会自动录音并发送通知
-6. 可以通过点击"停止监测"按钮停止服务
-
-## 注意事项
-
-- 为了确保应用在后台持续运行，请将应用加入电池优化白名单
-- 录音文件保存在应用私有目录中，路径为 `/Android/data/com.example.snoredetector/files/Music/SnoreRecordings/`
-- 应用使用前台服务确保稳定运行，会在通知栏显示运行状态
-- 需要下载YAMNet模型文件(yamnet.tflite)并放入assets目录才能正常使用高级音频检测功能
+- `AudioRecordingService` 运行麦克风前台服务。收到首批音频后才创建会话，采集期间持有局部唤醒锁。
+- `TaskManager` 使用 SQLite 保存会话和采样检查点。录音直接写入应用私有 `Music/SoundRecordings/`，外部存储不可用时使用内部目录。片段校验为可播放 WAV 后才出现在历史。
+- `MediaAnalysisWorker` 使用 WorkManager 调度导入任务。音频流式解码到 16 kHz，模型在每个任务内复用。
+- 在项目根目录运行 `gradlew.bat :app:testDebugUnitTest :app:assembleDebug`。连接测试设备后可运行 `gradlew.bat :app:connectedDebugAndroidTest`。调试安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。

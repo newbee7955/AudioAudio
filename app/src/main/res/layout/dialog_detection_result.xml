@@ -34,6 +34,19 @@
             android:lineSpacingExtra="4dp" />
     </ScrollView>
 
+    <Button android:id="@+id/video_play_button" android:text="播放原视频"
+        android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <Button android:id="@+id/video_timeline_button" android:text="完整时间线"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+        <Button android:id="@+id/video_gallery_button" android:text="检测画廊"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+    </LinearLayout>
+
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_ai_report"
         android:layout_width="match_parent"

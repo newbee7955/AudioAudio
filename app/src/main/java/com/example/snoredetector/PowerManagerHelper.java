@@ -19,7 +19,7 @@ public class PowerManagerHelper {
     
     public void acquireWakeLock() {
         if (wakeLock != null && !wakeLock.isHeld()) {
-            // 荣耀设备需要更持久的锁定，不设置超时
+            // CaptureRun releases this session-scoped lock when capture finishes.
             wakeLock.acquire();
         }
     }

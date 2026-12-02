@@ -151,6 +151,7 @@ public class MultimodalAnalysisManager {
     private String buildVideoMultimodalPrompt(com.example.snoredetector.model.VideoDetectionResult result) {
         StringBuilder sb = new StringBuilder();
         sb.append("视频文件名: ").append(result.getVideoName()).append("\n");
+        sb.append("音轨状态: ").append(result.getAudioStatus()).append("\n");
         sb.append("总帧数: ").append(result.getTotalFrames()).append("\n");
         sb.append("识别到的主要物体: ");
         for (com.example.snoredetector.model.VideoDetectionResult.DetectedObject obj : result.getDetectedObjects()) {
@@ -178,6 +179,8 @@ public class MultimodalAnalysisManager {
             if (e.hasAudioDetection()) {
                 sb.append(" | 🎙️ 声音: ").append(e.getAudioDetection().label)
                         .append(String.format("(%.0f%%)", e.getAudioDetection().confidence * 100));
+            } else {
+                sb.append(" | 声音: ").append(e.getAudioStatus());
             }
             sb.append("\n");
         }
@@ -188,6 +191,7 @@ public class MultimodalAnalysisManager {
         StringBuilder sb = new StringBuilder();
         sb.append("## 📹 视频音视频双轨多模态分析报告 (离线模式)\n\n");
         sb.append("- **视频名称**：").append(result.getVideoName()).append("\n");
+        sb.append("- **音轨状态**：").append(result.getAudioStatus()).append("\n");
         sb.append("- **分析帧数**：").append(result.getTotalFrames()).append(" 帧\n");
         sb.append("- **识别目标类型**：").append(result.getDetectedObjects().size()).append(" 种\n\n");
 

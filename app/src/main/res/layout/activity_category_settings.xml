@@ -18,7 +18,7 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="选择您希望录制的声音类型，配置将在下次开始录音时生效"
+        android:text="选择希望保存的声音。保存后，正在运行的监测也会使用新类别。"
         android:textSize="14sp"
         android:textColor="@android:color/darker_gray"
         android:paddingBottom="16dp" />

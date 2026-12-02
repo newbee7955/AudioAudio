@@ -37,6 +37,10 @@ public class YoloV8Detector {
     private static final float IOU_THRESHOLD = 0.45f;
     
     private Interpreter interpreter;
+    private final int[] pixels = new int[INPUT_SIZE * INPUT_SIZE];
+    private final ByteBuffer inputBuffer = ByteBuffer.allocateDirect(4 * INPUT_SIZE * INPUT_SIZE * PIXEL_SIZE)
+            .order(ByteOrder.nativeOrder());
+    private final float[][][] output = new float[OUTPUT_SIZE_1][OUTPUT_SIZE_2][OUTPUT_SIZE_3];
     private List<String> labels;
     
     public static class Detection {
@@ -99,10 +103,8 @@ public class YoloV8Detector {
         // 预处理图像（letterbox）
         // 注意：直接缩放会变形，需要保持宽高比
         Bitmap scaledBitmap = Bitmap.createScaledBitmap(bitmap, INPUT_SIZE, INPUT_SIZE, true);
-        ByteBuffer inputBuffer = convertBitmapToByteBuffer(scaledBitmap);
-        
-        // 准备输出缓冲区
-        float[][][] output = new float[OUTPUT_SIZE_1][OUTPUT_SIZE_2][OUTPUT_SIZE_3];
+        try { convertBitmapToByteBuffer(scaledBitmap); }
+        finally { if (scaledBitmap != bitmap) scaledBitmap.recycle(); }
         
         // 运行推理
         interpreter.run(inputBuffer, output);
@@ -117,26 +119,23 @@ public class YoloV8Detector {
         return detections;
     }
     
-    private ByteBuffer convertBitmapToByteBuffer(Bitmap bitmap) {
-        ByteBuffer byteBuffer = ByteBuffer.allocateDirect(4 * INPUT_SIZE * INPUT_SIZE * PIXEL_SIZE);
-        byteBuffer.order(ByteOrder.nativeOrder());
-        
-        int[] intValues = new int[INPUT_SIZE * INPUT_SIZE];
-        bitmap.getPixels(intValues, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE);
+    private void convertBitmapToByteBuffer(Bitmap bitmap) {
+        inputBuffer.clear();
+        bitmap.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE);
         
         int pixel = 0;
         for (int i = 0; i < INPUT_SIZE; i++) {
             for (int j = 0; j < INPUT_SIZE; j++) {
-                int val = intValues[pixel++];
+                int val = pixels[pixel++];
                 
                 // 归一化到 [0, 1]
-                byteBuffer.putFloat(((val >> 16) & 0xFF) / 255.0f); // R
-                byteBuffer.putFloat(((val >> 8) & 0xFF) / 255.0f);  // G
-                byteBuffer.putFloat((val & 0xFF) / 255.0f);         // B
+                inputBuffer.putFloat(((val >> 16) & 0xFF) / 255.0f); // R
+                inputBuffer.putFloat(((val >> 8) & 0xFF) / 255.0f);  // G
+                inputBuffer.putFloat((val & 0xFF) / 255.0f);         // B
             }
         }
         
-        return byteBuffer;
+        inputBuffer.rewind();
     }
     
     private List<Detection> postProcess(float[][][] output, int originalWidth, int originalHeight) {
@@ -201,7 +200,7 @@ public class YoloV8Detector {
     
     private List<Detection> applyNMS(List<Detection> detections) {
         // 按置信度排序
-        detections.sort((a, b) -> Float.compare(b.confidence, a.confidence));
+        java.util.Collections.sort(detections, (a, b) -> Float.compare(b.confidence, a.confidence));
         
         List<Detection> selected = new ArrayList<>();
         boolean[] suppressed = new boolean[detections.size()];

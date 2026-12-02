@@ -125,14 +125,15 @@ public class CategorySettingsActivity extends AppCompatActivity {
             TextView groupTitle = new TextView(this);
             groupTitle.setText(group.name + " (" + group.categories.size() + "个)");
             groupTitle.setTextSize(16);
-            groupTitle.setTextColor(getResources().getColor(android.R.color.holo_blue_dark));
+            groupTitle.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.capture_action));
             groupTitle.setPadding(0, 24, 0, 8);
             categoriesContainer.addView(groupTitle);
             
             // 添加该分组的所有类别
             for (String category : group.categories) {
                 CheckBox checkBox = new CheckBox(this);
-                checkBox.setText(category);
+                checkBox.setText(SoundLabels.display(category));
+                checkBox.setMinHeight((int) (48 * getResources().getDisplayMetrics().density));
                 checkBox.setTextSize(14);
                 checkBox.setPadding(32, 8, 0, 8);
                 
@@ -185,38 +186,10 @@ public class CategorySettingsActivity extends AppCompatActivity {
         editor.putString(MainActivity.PREF_TARGET_CATEGORIES, categoriesStr);
         editor.apply();
         
-        // 只在服务正在运行时才通知重新加载（避免启动服务）
-        if (isServiceRunning(AudioRecordingService.class)) {
-            android.content.Intent reloadIntent = new android.content.Intent(this, AudioRecordingService.class);
-            reloadIntent.setAction(AudioRecordingService.ACTION_RELOAD_CATEGORIES);
-            startService(reloadIntent);
-            
-            Toast.makeText(this, 
-                "已保存 " + selectedCategories.size() + " 个类别，已立即生效", 
-                Toast.LENGTH_LONG).show();
-        } else {
-            Toast.makeText(this, 
-                "已保存 " + selectedCategories.size() + " 个类别，下次录音时生效", 
-                Toast.LENGTH_LONG).show();
-        }
-        
-        // 返回主界面
+        Toast.makeText(this, "已保存 " + selectedCategories.size() + " 个声音类别", Toast.LENGTH_SHORT).show();
         finish();
     }
-    
-    // 检查服务是否正在运行
-    private boolean isServiceRunning(Class<?> serviceClass) {
-        android.app.ActivityManager manager = (android.app.ActivityManager) getSystemService(android.content.Context.ACTIVITY_SERVICE);
-        if (manager != null) {
-            for (android.app.ActivityManager.RunningServiceInfo service : manager.getRunningServices(Integer.MAX_VALUE)) {
-                if (serviceClass.getName().equals(service.service.getClassName())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-    
+
     private void selectAll(boolean select) {
         for (CategoryItem item : categoryItems) {
             item.checkBox.setChecked(select);
@@ -231,6 +204,6 @@ public class CategorySettingsActivity extends AppCompatActivity {
                 count++;
             }
         }
-        selectedCountText.setText("已选择: " + count + " / " + categoryItems.size());
+        selectedCountText.setText("已选择 " + count + " / " + categoryItems.size());
     }
 }

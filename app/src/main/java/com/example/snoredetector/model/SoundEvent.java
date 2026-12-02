@@ -65,7 +65,7 @@ public class SoundEvent {
      * 获取格式化的时间范围
      */
     public String getTimeRange() {
-        return formatTime(startTimeMs) + " - " + formatTime(endTimeMs);
+        return MediaTime.timestamp(startTimeMs) + " - " + MediaTime.timestamp(endTimeMs);
     }
     
     /**
@@ -75,15 +75,6 @@ public class SoundEvent {
         return (endTimeMs - startTimeMs) / 1000.0f;
     }
     
-    /**
-     * 格式化时间：毫秒转 MM:SS 格式
-     */
-    private String formatTime(long timeMs) {
-        long totalSeconds = timeMs / 1000;
-        long minutes = totalSeconds / 60;
-        long seconds = totalSeconds % 60;
-        return String.format("%02d:%02d", minutes, seconds);
-    }
     
     @Override
     public String toString() {

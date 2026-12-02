@@ -7,6 +7,9 @@ import java.util.List;
  * 导入音频分析结果模型
  */
 public class ImportedAudioAnalysis {
+    private long databaseId;
+    public long getDatabaseId() { return databaseId; }
+    public void setDatabaseId(long id) { databaseId = id; }
     private String audioFilePath;           // 音频文件路径
     private String audioFileName;           // 音频文件名
     private long durationMs;                // 音频总时长（毫秒）
@@ -48,10 +51,7 @@ public class ImportedAudioAnalysis {
      * 获取格式化的音频时长
      */
     public String getFormattedDuration() {
-        long totalSeconds = durationMs / 1000;
-        long minutes = totalSeconds / 60;
-        long seconds = totalSeconds % 60;
-        return String.format("%02d:%02d", minutes, seconds);
+        return MediaTime.duration(durationMs);
     }
     
     /**
@@ -66,12 +66,13 @@ public class ImportedAudioAnalysis {
         java.util.Map<String, Integer> categoryCount = new java.util.HashMap<>();
         for (SoundEvent event : soundEvents) {
             String label = event.getLabel();
-            categoryCount.put(label, categoryCount.getOrDefault(label, 0) + 1);
+            Integer count = categoryCount.get(label);
+            categoryCount.put(label, count == null ? 1 : count + 1);
         }
         
         // 按数量排序，取前3个
         List<java.util.Map.Entry<String, Integer>> sortedList = new ArrayList<>(categoryCount.entrySet());
-        sortedList.sort((a, b) -> b.getValue().compareTo(a.getValue()));
+        java.util.Collections.sort(sortedList, (a, b) -> b.getValue().compareTo(a.getValue()));
         
         StringBuilder summary = new StringBuilder();
         int count = Math.min(3, sortedList.size());

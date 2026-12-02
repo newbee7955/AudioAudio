@@ -1,384 +1,166 @@
 package com.example.snoredetector;
 
 import android.Manifest;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ProgressBar;
-import android.widget.SeekBar;
+import android.widget.Chronometer;
 import android.widget.TextView;
-import android.widget.Toast;
-
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
-
 import com.google.android.material.button.MaterialButton;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 public class AudioDetectionFragment extends Fragment {
-
-    private static final int PERMISSION_REQUEST_CODE = 100;
-    
-    private MaterialButton toggleButton;
-    private TextView statusText;
-    private TextView volumeText;
-    private TextView taskCountText;
-    private TextView recordingCountText;
-    private ProgressBar progressBar;
-    private MaterialButton historyButton;
-    private MaterialButton categorySettingsButton;
-    private MaterialButton importAudioButton; // 新增：导入音频按钮
-    private MaterialButton importHistoryButton; // 新增：识别历史按钮
-    private SeekBar thresholdSeekBar;
-    private TextView thresholdValueText;
-    
-    private TextView detectedLabelText;
-
-    private boolean isRecording = false;
-    private TaskManager taskManager;
-    private SharedPreferences sharedPreferences;
-
-    private BroadcastReceiver volumeReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            if (AudioRecordingService.ACTION_VOLUME_UPDATE.equals(intent.getAction())) {
-                final double volume = intent.getDoubleExtra(AudioRecordingService.EXTRA_VOLUME, 0.0);
-                String labelExtra = intent.getStringExtra(AudioRecordingService.EXTRA_LABEL);
-                final String label = (labelExtra != null) ? labelExtra : "Detecting...";
-                
-                if (getActivity() != null) {
-                    getActivity().runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            double dbValue = 20 * Math.log10(Math.max(volume, 0.001));
-                            volumeText.setText(String.format(java.util.Locale.getDefault(), "%.1f dB", dbValue));
-                            if (detectedLabelText != null) {
-                                detectedLabelText.setText("检测到: " + label);
-                            }
-                        }
-                    });
-                }
-            }
-        }
-    };
-
-    @Nullable
-    @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        View view = inflater.inflate(R.layout.fragment_audio_detection, container, false);
-        
-        sharedPreferences = requireContext().getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE);
-        taskManager = TaskManager.getInstance(requireContext());
-        
-        initViews(view);
-        checkPermissions();
-        
-        // 检查服务是否在运行
-        isRecording = isServiceRunning(AudioRecordingService.class);
-        
-        // 如果服务在运行，但用户没有启用自动启动，则停止服务（防止遗留进程）
-        if (isRecording && !sharedPreferences.getBoolean("auto_start_enabled", false)) {
-            android.util.Log.w("AudioDetectionFragment", "Service is running but auto_start not enabled, stopping service");
-            Intent serviceIntent = new Intent(requireContext(), AudioRecordingService.class);
-            serviceIntent.setAction(AudioRecordingService.ACTION_STOP);
-            requireContext().startService(serviceIntent);
-            isRecording = false;
-        }
-        
-        updateUI();
-        startStatsUpdater();
-        
-        return view;
-    }
-
-    private void initViews(View view) {
-        toggleButton = view.findViewById(R.id.toggle_button);
-        statusText = view.findViewById(R.id.status_text);
-        volumeText = view.findViewById(R.id.volume_text);
-        detectedLabelText = view.findViewById(R.id.detected_label_text);
-        taskCountText = view.findViewById(R.id.task_count_text);
-        recordingCountText = view.findViewById(R.id.recording_count_text);
-        progressBar = view.findViewById(R.id.progress_bar);
-        historyButton = view.findViewById(R.id.history_button);
-        categorySettingsButton = view.findViewById(R.id.category_settings_button);
-        importAudioButton = view.findViewById(R.id.import_audio_button); // 新增
-        importHistoryButton = view.findViewById(R.id.import_history_button); // 新增
-        thresholdSeekBar = view.findViewById(R.id.threshold_seekbar);
-        thresholdValueText = view.findViewById(R.id.threshold_value_text);
-
-        toggleButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleRecording();
-            }
-        });
-        
-        historyButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showRecordingHistory();
-            }
-        });
-        
-        categorySettingsButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showCategorySettings();
-            }
-        });
-        
-        importAudioButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showAudioImport();
-            }
-        });
-        
-        importHistoryButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showImportHistory();
-            }
-        });
-        
-        setupThresholdSeekBar();
-    }
-
-    private void setupThresholdSeekBar() {
-        float savedThreshold = sharedPreferences.getFloat(MainActivity.PREF_CONFIDENCE_THRESHOLD, MainActivity.DEFAULT_CONFIDENCE_THRESHOLD);
-        int progress = (int)((savedThreshold - 0.5f) * 100);
-        thresholdSeekBar.setProgress(progress);
-        updateThresholdText(savedThreshold);
-        
-        thresholdSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                float threshold = 0.5f + (progress / 100.0f);
-                updateThresholdText(threshold);
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                float threshold = 0.5f + (seekBar.getProgress() / 100.0f);
-                saveThreshold(threshold);
-                
-                if (isRecording) {
-                    Toast.makeText(requireContext(), "新阈值将在下次检测时生效", Toast.LENGTH_SHORT).show();
+    private View root;
+    private MonitoringSession session;
+    private boolean permissionPending, startWhenResumed;
+    private boolean notificationsAvailable = true;
+    private String permissionProblem = "";
+    private final ActivityResultLauncher<String[]> permissionRequest = registerForActivityResult(
+            new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                if (!permissionPending || !isAdded()) return;
+                permissionPending = false;
+                notificationsAvailable = NotificationHelper.canShow(requireContext());
+                if (granted(Manifest.permission.RECORD_AUDIO)) {
+                    startWhenResumed = true;
+                    if (isResumed()) startIfReady();
                 } else {
-                    Toast.makeText(requireContext(), 
-                        "已保存置信度阈值: " + String.format("%.0f%%", threshold * 100), 
-                        Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-    }
-
-    private void updateThresholdText(float threshold) {
-        int percent = (int)(threshold * 100);
-        thresholdValueText.setText("置信度阈值: " + percent + "%");
-    }
-
-    private void saveThreshold(float threshold) {
-        SharedPreferences.Editor editor = sharedPreferences.edit();
-        editor.putFloat(MainActivity.PREF_CONFIDENCE_THRESHOLD, threshold);
-        editor.apply();
-    }
-
-    private void showRecordingHistory() {
-        Intent intent = new Intent(requireContext(), RecordingHistoryActivity.class);
-        startActivity(intent);
-    }
-
-    private void showCategorySettings() {
-        Intent intent = new Intent(requireContext(), CategorySettingsActivity.class);
-        startActivity(intent);
-    }
-    
-    private void showAudioImport() {
-        Intent intent = new Intent(requireContext(), AudioImportActivity.class);
-        startActivity(intent);
-    }
-    
-    private void showImportHistory() {
-        Intent intent = new Intent(requireContext(), ImportedAudioHistoryActivity.class);
-        startActivity(intent);
-    }
-
-    private void checkPermissions() {
-        String[] permissions;
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions = new String[]{
-                Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.POST_NOTIFICATIONS
-            };
-        } else {
-            permissions = new String[]{
-                Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            };
-        }
-
-        boolean needsPermission = false;
-        for (String permission : permissions) {
-            if (ContextCompat.checkSelfPermission(requireContext(), permission) != PackageManager.PERMISSION_GRANTED) {
-                needsPermission = true;
-                break;
-            }
-        }
-
-        if (needsPermission) {
-            ActivityCompat.requestPermissions(requireActivity(), permissions, PERMISSION_REQUEST_CODE);
-        }
-    }
-
-    private void toggleRecording() {
-        if (!hasPermissions()) {
-            checkPermissions();
-            Toast.makeText(requireContext(), "需要授予权限才能使用此应用", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        if (!isRecording) {
-            startRecording();
-        } else {
-            stopRecording();
-        }
-    }
-
-    private void startRecording() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-            !BatteryOptimizationHelper.isIgnoringBatteryOptimizations(requireContext())) {
-            BatteryOptimizationHelper.requestIgnoreBatteryOptimization(requireActivity());
-            Toast.makeText(requireContext(), "请在电池优化设置中允许本应用无限制使用", Toast.LENGTH_LONG).show();
-            return;
-        }
-        
-        SharedPreferences.Editor editor = sharedPreferences.edit();
-        editor.putBoolean("auto_start_enabled", true);
-        editor.apply();
-        
-        Intent serviceIntent = new Intent(requireContext(), AudioRecordingService.class);
-        serviceIntent.setAction(AudioRecordingService.ACTION_START);
-        requireContext().startService(serviceIntent);
-        
-        isRecording = true;
-        updateUI();
-    }
-
-    private void stopRecording() {
-        Intent serviceIntent = new Intent(requireContext(), AudioRecordingService.class);
-        serviceIntent.setAction(AudioRecordingService.ACTION_STOP);
-        requireContext().startService(serviceIntent);
-        
-        isRecording = false;
-        updateUI();
-    }
-
-    private boolean hasPermissions() {
-        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            return false;
-        }
-        
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                return false;
-            }
-        }
-        
-        return true;
-    }
-
-    private void updateUI() {
-        if (isRecording) {
-            toggleButton.setText(R.string.stop_recording);
-            statusText.setText(R.string.recording_status);
-            statusText.setTextColor(getResources().getColor(R.color.green));
-            toggleButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.red)));
-            progressBar.setVisibility(View.VISIBLE);
-        } else {
-            toggleButton.setText(R.string.start_recording);
-            statusText.setText(R.string.idle_status);
-            statusText.setTextColor(getResources().getColor(R.color.text_primary));
-            toggleButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.green)));
-            progressBar.setVisibility(View.GONE);
-        }
-    }
-
-    private void startStatsUpdater() {
-        final android.os.Handler handler = new android.os.Handler();
-        Runnable runnable = new Runnable() {
-            @Override
-            public void run() {
-                updateStatsUI();
-                handler.postDelayed(this, 2000);
-            }
-        };
-        handler.post(runnable);
-    }
-
-    private void updateStatsUI() {
-        if (getActivity() != null) {
-            getActivity().runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    int activeTaskCount = taskManager.getActiveTaskCount();
-                    int totalRecordingCount = taskManager.getTotalRecordingCount();
-                    
-                    taskCountText.setText(String.valueOf(activeTaskCount));
-                    recordingCountText.setText(String.valueOf(totalRecordingCount));
+                    permissionProblem = "需要麦克风权限才能监听声音";
+                    render();
                 }
             });
-        }
+
+    @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup parent, @Nullable Bundle state) {
+        return inflater.inflate(R.layout.fragment_audio_detection, parent, false);
     }
 
-    private boolean isServiceRunning(Class<?> serviceClass) {
-        android.app.ActivityManager manager = (android.app.ActivityManager) requireContext().getSystemService(Context.ACTIVITY_SERVICE);
-        if (manager != null) {
-            for (android.app.ActivityManager.RunningServiceInfo service : manager.getRunningServices(Integer.MAX_VALUE)) {
-                if (serviceClass.getName().equals(service.service.getClassName())) {
-                    return true;
-                }
-            }
+    @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
+        root = view;
+        session = MonitoringSession.get(requireContext());
+        if (state != null) {
+            permissionPending = state.getBoolean("permission_pending");
+            startWhenResumed = state.getBoolean("start_after_grant");
         }
-        return false;
+        view.findViewById(R.id.toggle_button).setOnClickListener(v -> {
+            if (session.current().running()) AudioRecordingService.stop(requireContext());
+            else requestStart();
+        });
+        view.findViewById(R.id.history_button).setOnClickListener(v -> startActivity(new Intent(requireContext(), HistoryActivity.class)));
+        view.findViewById(R.id.import_audio_button).setOnClickListener(v -> startActivity(new Intent(requireContext(), AudioImportActivity.class)));
+        view.findViewById(R.id.category_settings_button).setOnClickListener(v -> startActivity(new Intent(requireContext(), MonitoringSettingsActivity.class)));
+        view.findViewById(R.id.session_detail_button).setOnClickListener(v -> {
+            int id = session.current().taskId;
+            if (id > 0) startActivity(new Intent(requireContext(), TaskDetailActivity.class).putExtra("task_id", id));
+        });
+        view.findViewById(R.id.notification_hint).setOnClickListener(v -> MonitoringSettingsActivity.openNotifications(requireContext()));
+        view.findViewById(R.id.permission_settings).setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", requireContext().getPackageName(), null))));
+        session.changes().observe(getViewLifecycleOwner(), snapshot -> render());
+        render();
     }
 
-    @Override
-    public void onResume() {
+    @Override public void onResume() {
         super.onResume();
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(AudioRecordingService.ACTION_VOLUME_UPDATE);
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            requireContext().registerReceiver(volumeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            requireContext().registerReceiver(volumeReceiver, filter);
+        if (session != null) {
+            if (granted(Manifest.permission.RECORD_AUDIO)) permissionProblem = "";
+            notificationsAvailable = NotificationHelper.canShow(requireContext());
+            session.refreshHistory(requireContext());
+            startIfReady();
+            render();
         }
     }
 
-    @Override
-    public void onPause() {
-        super.onPause();
-        try {
-            requireContext().unregisterReceiver(volumeReceiver);
-        } catch (IllegalArgumentException e) {
-            // Receiver not registered
+    @Override public void onSaveInstanceState(@NonNull Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("permission_pending", permissionPending);
+        state.putBoolean("start_after_grant", startWhenResumed);
+    }
+
+    private boolean granted(String permission) {
+        return ContextCompat.checkSelfPermission(requireContext(), permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestStart() {
+        if (permissionPending || session.current().running()) return;
+        List<String> need = new ArrayList<>();
+        if (!granted(Manifest.permission.RECORD_AUDIO)) need.add(Manifest.permission.RECORD_AUDIO);
+        android.content.SharedPreferences prefs = requireContext().getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS) && !prefs.getBoolean("notification_asked", false)) {
+            need.add(Manifest.permission.POST_NOTIFICATIONS);
+            prefs.edit().putBoolean("notification_asked", true).apply();
         }
+        permissionProblem = "";
+        if (need.isEmpty()) { startWhenResumed = true; startIfReady(); }
+        else { permissionPending = true; permissionRequest.launch(need.toArray(new String[0])); }
+    }
+
+    private void startIfReady() {
+        if (!startWhenResumed || !isResumed()) return;
+        startWhenResumed = false;
+        if (session.current().running()) return;
+        try { AudioRecordingService.start(requireContext()); }
+        catch (RuntimeException e) { permissionProblem = "无法启动监测，请检查麦克风权限后重试"; render(); }
+    }
+
+    private void render() {
+        if (root == null) return;
+        MonitoringSession.Snapshot s = session.current();
+        TextView status = root.findViewById(R.id.status_text);
+        MaterialButton toggle = root.findViewById(R.id.toggle_button);
+        String title, action;
+        switch (s.phase) {
+            case STARTING: title = "正在启动麦克风"; action = "取消启动"; break;
+            case LISTENING: title = "正在监听"; action = "结束并保存"; break;
+            case CAPTURING: title = "正在保存声音片段"; action = "结束并保存"; break;
+            case STOPPING: title = "正在结束并保存"; action = "正在保存"; break;
+            case COMPLETED: title = "本次监测已结束"; action = "开始新监测"; break;
+            case INTERRUPTED: title = "上次监测中断"; action = "重新开始监测"; break;
+            case FAILED: title = "监测未能启动"; action = "重试"; break;
+            default: title = "准备监测"; action = "开始监测";
+        }
+        root.findViewById(R.id.notification_hint).setVisibility(s.running() && !notificationsAvailable ? View.VISIBLE : View.GONE);
+        if (!android.text.TextUtils.equals(status.getText(), title)) status.setText(title);
+        toggle.setText(action);
+        toggle.setEnabled(s.phase != MonitoringSession.Phase.STOPPING && !permissionPending);
+        toggle.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(requireContext(), s.running() ? R.color.capture_stop : R.color.capture_action)));
+        Chronometer clock = root.findViewById(R.id.session_duration);
+        long now = System.currentTimeMillis();
+        long elapsed = s.started == 0 ? 0 : Math.max(0, (s.ended == 0 ? now : s.ended) - s.started);
+        clock.setBase(SystemClock.elapsedRealtime() - elapsed);
+        if (s.running() && s.started > 0) clock.start(); else clock.stop();
+        ((TextView) root.findViewById(R.id.recording_count_text)).setText("已保存 " + s.clips + " 段");
+        boolean input = s.phase == MonitoringSession.Phase.LISTENING || s.phase == MonitoringSession.Phase.CAPTURING;
+        ((TextView) root.findViewById(R.id.volume_text)).setText(input && !Double.isNaN(s.dbfs)
+                ? String.format(Locale.getDefault(), "输入电平  %.0f dBFS", s.dbfs) : "输入电平  —");
+        TextView event = root.findViewById(R.id.detected_label_text);
+        String detail = !permissionProblem.isEmpty() ? permissionProblem : s.detail;
+        if (detail.isEmpty() && input && !s.label.isEmpty()) detail = "最近识别  " + SoundLabels.display(s.label);
+        event.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
+        event.setText(detail);
+        root.findViewById(R.id.session_detail_button).setVisibility(s.taskId > 0 ? View.VISIBLE : View.GONE);
+        root.findViewById(R.id.permission_settings).setVisibility(!permissionProblem.isEmpty() &&
+                !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) ? View.VISIBLE : View.GONE);
+    }
+
+    @Override public void onDestroyView() {
+        ((Chronometer) root.findViewById(R.id.session_duration)).stop();
+        root = null;
+        super.onDestroyView();
     }
 }

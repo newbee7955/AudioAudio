@@ -19,14 +19,12 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.example.snoredetector.model.RecordingTask;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-import java.util.Comparator;
 
 public class RecordingHistoryActivity extends AppCompatActivity {
     private TaskManager taskManager;
@@ -100,17 +98,7 @@ public class RecordingHistoryActivity extends AppCompatActivity {
     }
 
     private void loadHistory() {
-        List<RecordingTask> tasks = new ArrayList<>(taskManager.getAllTasks());
-        // 按时间倒序排列（最新的在最上面）
-        Collections.sort(tasks, new Comparator<RecordingTask>() {
-            @Override
-            public int compare(RecordingTask t1, RecordingTask t2) {
-                if (t1.getStartTime() == null || t2.getStartTime() == null) return 0;
-                return t2.getStartTime().compareTo(t1.getStartTime());
-            }
-        });
-        
-        adapter = new TaskAdapter(tasks);
+        adapter = new TaskAdapter(taskManager.getTaskSummaries());
         rvHistory.setAdapter(adapter);
     }
 
@@ -136,12 +124,12 @@ public class RecordingHistoryActivity extends AppCompatActivity {
             holder.tvTaskId.setText("监测任务 #" + task.getTaskId());
             holder.tvTaskTime.setText(task.getStartTime() != null ? sdf.format(task.getStartTime()) : "未知时间");
             
-            int count = taskManager.getRecordingsForTask(task.getTaskId()).size();
-            holder.tvRecordingCount.setText("录音数量: " + count);
+            int count = task.getRecordingCount();
+            holder.tvRecordingCount.setText((task.isActive() ? "监测中" : "interrupted".equals(task.getEndReason()) ? "已中断" : "已结束") + " · 已保存 " + count + " 段");
             
             // 批量模式
             if (isBatchMode) {
-                holder.checkboxTask.setVisibility(View.VISIBLE);
+                holder.checkboxTask.setVisibility(task.isActive() ? View.INVISIBLE : View.VISIBLE);
                 holder.btnDelete.setVisibility(View.GONE);
                 holder.checkboxTask.setChecked(selectedTaskIds.contains(task.getTaskId()));
                 
@@ -160,6 +148,7 @@ public class RecordingHistoryActivity extends AppCompatActivity {
                 holder.itemView.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        if (task.isActive()) return;
                         holder.checkboxTask.setChecked(!holder.checkboxTask.isChecked());
                         if (holder.checkboxTask.isChecked()) {
                             selectedTaskIds.add(task.getTaskId());
@@ -171,7 +160,7 @@ public class RecordingHistoryActivity extends AppCompatActivity {
                 });
             } else {
                 holder.checkboxTask.setVisibility(View.GONE);
-                holder.btnDelete.setVisibility(View.VISIBLE);
+                holder.btnDelete.setVisibility(task.isActive() ? View.GONE : View.VISIBLE);
                 
                 holder.itemView.setOnClickListener(new View.OnClickListener() {
                     @Override
@@ -186,7 +175,7 @@ public class RecordingHistoryActivity extends AppCompatActivity {
                 holder.btnDelete.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        showDeleteTaskDialog(task, position);
+                        showDeleteTaskDialog(task);
                     }
                 });
             }
@@ -216,8 +205,8 @@ public class RecordingHistoryActivity extends AppCompatActivity {
     /**
      * 显示删除任务确认对话框
      */
-    private void showDeleteTaskDialog(final RecordingTask task, final int position) {
-        int recordingCount = taskManager.getRecordingsForTask(task.getTaskId()).size();
+    private void showDeleteTaskDialog(final RecordingTask task) {
+        int recordingCount = task.getRecordingCount();
         
         new AlertDialog.Builder(this)
             .setTitle("删除任务")
@@ -225,26 +214,11 @@ public class RecordingHistoryActivity extends AppCompatActivity {
             .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
-                    deleteTask(task, position);
+                    performBatchDelete(Collections.singleton(task.getTaskId()));
                 }
             })
             .setNegativeButton("取消", null)
             .show();
-    }
-    
-    /**
-     * 执行删除任务
-     */
-    private void deleteTask(RecordingTask task, int position) {
-        boolean success = taskManager.deleteTask(task.getTaskId());
-        if (success) {
-            adapter.tasks.remove(position);
-            adapter.notifyItemRemoved(position);
-            adapter.notifyItemRangeChanged(position, adapter.tasks.size());
-            Toast.makeText(this, "任务已删除", Toast.LENGTH_SHORT).show();
-        } else {
-            Toast.makeText(this, "删除失败", Toast.LENGTH_SHORT).show();
-        }
     }
     
     /**
@@ -297,7 +271,7 @@ public class RecordingHistoryActivity extends AppCompatActivity {
         // 计算总录音数
         int totalRecordings = 0;
         for (int taskId : taskIds) {
-            totalRecordings += taskManager.getRecordingsForTask(taskId).size();
+            totalRecordings += taskManager.savedCount(taskId);
         }
         
         final int finalTotalRecordings = totalRecordings;
@@ -318,35 +292,19 @@ public class RecordingHistoryActivity extends AppCompatActivity {
      * 执行批量删除
      */
     private void performBatchDelete(Set<Integer> taskIds) {
-        int successCount = 0;
-        int failCount = 0;
-        
-        // 删除每个任务
-        for (int taskId : taskIds) {
-            if (taskManager.deleteTask(taskId)) {
-                successCount++;
-            } else {
-                failCount++;
-            }
-        }
-        
-        // 从列表中移除已删除的任务
-        List<RecordingTask> toRemove = new ArrayList<>();
-        for (RecordingTask task : adapter.tasks) {
-            if (taskIds.contains(task.getTaskId())) {
-                toRemove.add(task);
-            }
-        }
-        adapter.tasks.removeAll(toRemove);
-        
-        // 退出批量模式
-        exitBatchMode();
-        
-        // 显示结果
-        String message = "成功删除 " + successCount + " 个任务";
-        if (failCount > 0) {
-            message += ", " + failCount + " 个失败";
-        }
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        btnDeleteSelected.setEnabled(false);
+        new Thread(() -> {
+            int deleted = 0;
+            for (int id : taskIds) if (taskManager.deleteTask(id)) deleted++;
+            final int count = deleted;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                loadHistory();
+                exitBatchMode();
+                String message = "已删除 " + count + " 个任务";
+                if (count < taskIds.size()) message += "，其余任务仍在历史中";
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            });
+        }, "DeleteRecordingTasks").start();
     }
 }
